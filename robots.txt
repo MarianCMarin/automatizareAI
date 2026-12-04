@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mariancmarin.github.io/automatizareAI/sitemap.xml

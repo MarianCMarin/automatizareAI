@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Unde pierde firma ta ore în fiecare săptămână - test gratuit de 2 minute</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <meta name="description" content="Răspunzi la 8 întrebări despre cereri, oferte, rapoarte și documente și vezi cele 3 locuri în care firma ta pierde cele mai multe ore pe săptămână, cu costul lor estimat în lei pe lună. Gratuit, fără email." />
   <link rel="canonical" href="https://mariancmarin.github.io/automatizareAI/scan.html" />
   <meta property="og:title" content="Unde pierde firma ta ore în fiecare săptămână" />
@@ -14,10 +15,10 @@
   <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
-  --bg-primary: #0A0E1A; --bg-secondary: #111827; --bg-card: #131C2E;
-  --accent-blue: #3B82F6; --accent-green: #10B981; --accent-amber: #F59E0B;
-  --text-primary: #F9FAFB; --text-secondary: #9CA3AF;
-  --border: #1F2937; --border-light: #243044;
+  --bg-primary: #F5F1EA; --bg-secondary: #EFE9DF; --bg-card: #FFFDF9;
+  --accent-blue: #C4532D; --accent-green: #2F6B57; --accent-amber: #C4532D;
+  --text-primary: #1D1B17; --text-secondary: #6A645A;
+  --border: #E3DCCF; --border-light: #D6CFC2;
   --font-main: 'Inter', 'Segoe UI', Arial, sans-serif; --font-mono: 'JetBrains Mono', Consolas, monospace;
   --radius: 12px; --radius-sm: 8px;
 }
@@ -26,13 +27,13 @@ body { background-color: var(--bg-primary); color: var(--text-primary); font-fam
 a { color: var(--accent-blue); }
 .container { max-width: 760px; margin: 0 auto; padding: 0 16px; }
 .mono { font-family: var(--font-mono); letter-spacing: 0.04em; }
-.nav { border-bottom: 1px solid var(--border); background: rgba(10,14,26,0.95); }
+.nav { border-bottom: 1px solid var(--border); background: rgba(245,241,234,0.95); }
 .nav__inner { display: flex; align-items: center; justify-content: space-between; height: 60px; gap: 12px; }
 .nav__logo { font-weight: 700; color: var(--text-primary); text-decoration: none; }
 .nav__back { color: var(--text-secondary); font-size: 0.85rem; text-decoration: none; }
 .nav__back:hover { color: var(--text-primary); }
 .hero { padding: 48px 0 24px; }
-.tag { display: inline-block; background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.25); border-radius: 100px; padding: 4px 14px; color: var(--accent-blue); font-size: 0.75rem; margin-bottom: 18px; }
+.tag { display: inline-block; background: rgba(196,83,45,0.1); border: 1px solid rgba(196,83,45,0.25); border-radius: 100px; padding: 4px 14px; color: var(--accent-blue); font-size: 0.75rem; margin-bottom: 18px; }
 h1 { font-size: clamp(1.8rem, 5.5vw, 2.6rem); font-weight: 800; line-height: 1.12; letter-spacing: -0.02em; margin-bottom: 16px; }
 .lead { color: var(--text-secondary); font-size: 1.05rem; max-width: 620px; }
 .facts { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 18px; color: var(--text-secondary); font-size: 0.85rem; }
@@ -46,7 +47,7 @@ form { margin: 28px 0 8px; display: flex; flex-direction: column; gap: 14px; }
 .q input[type=number]:focus { outline: 2px solid var(--accent-blue); outline-offset: 1px; }
 .q .unit { color: var(--text-secondary); font-size: 0.9rem; }
 .q-num { font-family: var(--font-mono); color: var(--accent-blue); font-size: 0.75rem; display: block; margin-bottom: 6px; }
-.helper { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: rgba(59,130,246,0.06); border: 1px dashed var(--border-light); border-radius: var(--radius); padding: 14px 16px; color: var(--text-secondary); font-size: 0.9rem; }
+.helper { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: rgba(196,83,45,0.06); border: 1px dashed var(--border-light); border-radius: var(--radius); padding: 14px 16px; color: var(--text-secondary); font-size: 0.9rem; }
 .helper input { width: 80px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-light); border-radius: var(--radius-sm); padding: 8px 10px; font: 600 1rem var(--font-mono); }
 .btn { display: inline-flex; align-items: center; justify-content: center; padding: 14px 26px; border-radius: var(--radius-sm); font: 600 1rem var(--font-main); cursor: pointer; border: none; text-decoration: none; }
 .btn--primary { background: var(--accent-blue); color: #fff; }
@@ -54,10 +55,10 @@ form { margin: 28px 0 8px; display: flex; flex-direction: column; gap: 14px; }
 .btn--ghost { background: transparent; color: var(--text-primary); border: 1px solid var(--border-light); padding: 9px 14px; font-size: 0.9rem; }
 .btn--ghost:hover { border-color: var(--accent-blue); }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
-.err { color: #FCA5A5; font-size: 0.9rem; min-height: 1.2em; }
+.err { color: #C4532D; font-size: 0.9rem; min-height: 1.2em; }
 #rezultat { display: none; margin: 28px 0 12px; }
 #rezultat.on { display: block; }
-.estimare { display: inline-block; font-family: var(--font-mono); font-size: 0.75rem; color: var(--accent-amber); border: 1px solid rgba(245,158,11,0.4); border-radius: 6px; padding: 2px 8px; margin-bottom: 12px; }
+.estimare { display: inline-block; font-family: var(--font-mono); font-size: 0.75rem; color: var(--accent-amber); border: 1px solid rgba(196,83,45,0.4); border-radius: 6px; padding: 2px 8px; margin-bottom: 12px; }
 .total { background: var(--bg-card); border: 1px solid var(--accent-blue); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
 .total .big { font-family: var(--font-mono); font-size: clamp(1.8rem, 7vw, 2.6rem); font-weight: 500; color: var(--text-primary); line-height: 1.1; }
 .total .sub { color: var(--text-secondary); margin-top: 6px; }
@@ -67,9 +68,9 @@ form { margin: 28px 0 8px; display: flex; flex-direction: column; gap: 14px; }
 .pain .nums { display: flex; flex-wrap: wrap; gap: 6px 22px; font-family: var(--font-mono); font-size: 0.95rem; margin-bottom: 8px; }
 .pain .nums b { color: var(--text-primary); font-weight: 500; }
 .pain p { color: var(--text-secondary); font-size: 0.92rem; }
-.bar { height: 8px; border-radius: 4px; background: rgba(249,250,251,0.1); margin: 4px 0 12px; overflow: hidden; }
+.bar { height: 8px; border-radius: 4px; background: rgba(29,27,23,0.1); margin: 4px 0 12px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent-blue); }
-.next { margin-top: 18px; background: rgba(16,185,129,0.06); border: 1px solid rgba(16,185,129,0.3); border-radius: var(--radius); padding: 18px; }
+.next { margin-top: 18px; background: rgba(47,107,87,0.06); border: 1px solid rgba(47,107,87,0.3); border-radius: var(--radius); padding: 18px; }
 .next h3 { font-size: 1.02rem; margin-bottom: 6px; }
 .next p { color: var(--text-secondary); font-size: 0.92rem; margin-bottom: 12px; }
 .how { margin: 36px 0; color: var(--text-secondary); font-size: 0.9rem; }
@@ -87,6 +88,12 @@ form { margin: 28px 0 8px; display: flex; flex-direction: column; gap: 14px; }
 .footer .anpc img { height: 48px; width: auto; background: #fff; border-radius: 8px; padding: 5px 10px; }
 @media (max-width: 480px) { .q input[type=number] { width: 100px; } }
   </style>
+<style id="hartie">
+p a,li a,td a{color:#2F6B57}
+nav a,.top a,footer a{display:inline-block;padding:6px 0}
+:focus-visible{outline:2px solid #2F6B57;outline-offset:2px}
+.tag,.q-num,.pain h3 .n,.estimare{color:#2F6B57} .footer .legal{color:#6A645A}
+</style>
 </head>
 <body>
   <nav class="nav">
@@ -186,7 +193,7 @@ form { margin: 28px 0 8px; display: flex; flex-direction: column; gap: 14px; }
         <thead><tr><th>Sarcina</th><th>Minute pe bucată</th><th>Se poate automatiza</th></tr></thead>
         <tbody id="coef"></tbody>
       </table></div>
-      <p>Coeficienții vin din grila pe care o folosesc la auditurile de automatizare (versiunea 0.1) și se recalibrează după primele audituri reale.</p>
+      <p>Coeficienții vin din grila mea de audit (versiunea 0.1). Nu e încă verificată pe audituri reale; o recalibrez după primele audituri.</p>
     </section>
   </main>
 

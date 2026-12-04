@@ -10,7 +10,14 @@
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://mariancmarin.github.io/automatizareAI/" />
 <meta property="og:locale" content="ro_RO" />
-<script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+<meta property="og:image" content="https://mariancmarin.github.io/automatizareAI/og-image.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="canonical" href="https://mariancmarin.github.io/automatizareAI/" />
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<script src="masurare.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4.4.1/dist/email.min.js" integrity="sha384-SALc35EccAf6RzGw4iNsyj7kTPr33K7RoGzYu+7heZhT8s0GZouafRiCg1qy44AS" crossorigin="anonymous"></script>
 <script>(function(){emailjs.init("wCTMCOwOgxMOp6eAL");}());</script>
 <link href="fonts.css" rel="stylesheet" />
 <style>
@@ -115,7 +122,7 @@ h1 em{font-style:normal;color:var(--accent)}
 .stats b{display:block;font-size:1.6rem;line-height:1.1;color:var(--teal)}
 .stats span{font-size:.8rem;color:var(--muted)}
 .summary .btns{display:flex;flex-wrap:wrap;gap:8px}
-.note{font-size:.8rem;color:var(--faint);padding:0 20px 14px}
+.note{font-size:.8rem;color:var(--muted);padding:0 20px 14px}
 .graph{display:flex;align-items:flex-start}
 .graph svg{position:sticky;top:16px}
 .room-body>*{min-width:0}
@@ -247,6 +254,26 @@ h1 em{font-style:normal;color:var(--accent)}
 .foot{border-top:1px solid var(--line);margin-top:40px;padding:28px 0 40px;font-size:.85rem;color:var(--muted)}
 .foot .r{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px}
 .foot .links{display:flex;flex-wrap:wrap;gap:16px}
+.cta-hero{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:20px 0 8px}
+.cta-hero span{color:var(--muted);font-size:.9rem}
+.btn.big{font-size:1rem;padding:13px 22px}
+.sub-sec{font-size:1rem;margin:28px 0 12px;color:var(--muted);font-weight:700}
+.tag{display:inline-block;font-family:var(--mono);font-size:.66rem;letter-spacing:.08em;text-transform:uppercase;border-radius:6px;padding:2px 8px;margin-bottom:8px}
+.tag.real{background:var(--teal);color:#fff}
+.tag.demo{background:var(--accent);color:#fff}
+.cta-sec{margin-top:24px}
+.fg select{font:inherit;font-size:.95rem;color:var(--text);background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+.fg select:focus{outline:none;border-color:var(--teal)}
+.fg input.error,.fg select.error,.fg textarea.error{border-color:var(--accent)}
+.fg input:focus-visible,.fg select:focus-visible,.fg textarea:focus-visible,.own input:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.fg.gd input[type=checkbox]{width:20px;height:20px;flex:0 0 20px;accent-color:var(--teal)}
+.foot .links a{display:inline-block;padding:6px 0}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.pasi-mici{list-style:none;margin:6px 0 0;font-size:.9rem;color:var(--muted)}
+.pasi-mici li{padding-left:18px;position:relative;margin-bottom:6px}
+.pasi-mici li::before{content:"✓";position:absolute;left:0;color:var(--teal);font-weight:700}
+.nota-trimite{font-size:.82rem;color:var(--muted);margin-top:10px}
+.err-gen{color:var(--accent);font-size:.86rem;min-height:1em;margin:4px 0 8px}
 .foot .legal{margin-top:16px;font-family:var(--mono);font-size:.72rem;line-height:1.7}
 .foot .anpc{display:flex;gap:12px;margin-top:16px}
 .foot .anpc img{height:42px;width:auto}
@@ -265,13 +292,14 @@ h1 em{font-style:normal;color:var(--accent)}
 <div class="wrap">
   <header class="top">
     <div class="logo">Marian <span>Automation</span><small>Marian Cristian Marin, Sibiu</small></div>
-    <a href="#contact">Discuție gratuită de 15 minute</a>
+    <a href="#contact" data-ev="cta_audit_antet">Solicită un audit de automatizare AI</a>
   </header>
 
   <section class="hero">
     <span class="eyebrow">Automatizări AI pentru firme mici din România</span>
     <h1>O echipă de agenți AI face munca repetitivă. <em>Tu iei doar deciziile.</em></h1>
     <p class="sub">Comenzi, facturi, AWB-uri, plăți, programări și rapoarte, legate între ele. Alege ce se repetă la tine și urmărește cum lucrează echipa.</p>
+    <div class="cta-hero"><a class="btn yes big" href="#contact" data-ev="cta_audit_hero">Solicită un audit de automatizare AI</a><span>Primul pas e o discuție de 15 minute, gratuită. Auditul complet e un serviciu separat, plătit.</span></div>
 
     <div class="ask">
       <h2>Ce se repetă în firma ta?</h2>
@@ -286,7 +314,7 @@ h1 em{font-style:normal;color:var(--accent)}
         <button type="submit">Arată-mi</button>
       </form>
       <div class="cfg-open">
-        <button class="btn yes" id="cfgBtn" aria-expanded="false" aria-controls="cfg">Simulează pe firma ta</button>
+        <button class="btn yes" id="cfgBtn" data-ev="simulare_deschisa" aria-expanded="false" aria-controls="cfg">Simulează pe firma ta</button>
         <span>5 click-uri. Nu se salvează nimic până nu trimiți tu.</span>
       </div>
     </div>
@@ -358,7 +386,7 @@ h1 em{font-style:normal;color:var(--accent)}
           <div class="estim-room" id="estimRoom"></div>
           <div class="btns">
             <button class="btn yes" id="send" hidden>Trimite-mi simularea</button>
-            <a class="btn yes" id="talk" href="#contact">Vorbim 15 minute despre firma ta</a>
+            <a class="btn yes" id="talk" href="#contact" data-ev="cta_audit_simulare">Vorbim 15 minute despre firma ta</a>
             <button class="btn no" id="again">Rulează din nou</button>
           </div>
         </div>
@@ -394,18 +422,23 @@ h1 em{font-style:normal;color:var(--accent)}
   </section>
 
   <section class="sec" id="sisteme">
-    <span class="lbl">Construite și puse în funcțiune</span>
-    <h2>Camera de control de mai sus pornește de la sisteme reale.</h2>
-    <p class="lead-in">Aici nu sunt exemple. Sunt sisteme pe care le-am construit și care rulează.</p>
+    <span class="lbl">Ce am construit și ce îți pot arăta</span>
+    <h2>Sisteme care rulează, plus demonstrații pe date de test.</h2>
+    <p class="lead-in">Separ clar ce rulează în producție de ce îți arăt pe date inventate. Numele clienților nu le public.</p>
+    <h3 class="sub-sec">Construite și puse în funcțiune</h3>
     <div class="sist">
-      <div class="sis mare"><span class="n">9</span><div><h3>O agenție cu 9 departamente AI și un coordonator</h3><p>E sistemul cu care lucrez zilnic. Departamentele își împart munca, iar nimic nu pleacă spre un client fără aprobarea mea. Camera de control de pe pagină e varianta lui simplificată.</p></div></div>
-      <div class="sis"><h3>Comandă, plată, AWB, factură</h3><p>Comanda din magazinul online trece singură prin plată (xMoney), AWB (Cargus) și factură (NextUp).</p></div>
-      <div class="sis"><h3>Vânzări legate de contabilitate</h3><p>Două magazine online legate de NextUp și Keez. Fiecare vânzare devine factură corectă, fără date tastate din nou.</p></div>
-      <div class="sis"><h3>Programări cu confirmare automată</h3><p>Site cu programări, plată și zonă de membri. Fiecare programare primește confirmare pe WhatsApp.</p></div>
-      <div class="sis"><h3>Raportul echipei pe WhatsApp</h3><p>Un agent AI adună seara raportul echipei, direct din WhatsApp.</p></div>
-      <div class="sis"><h3>Catalog actualizat în minute</h3><p>Catalogul unui magazin Gomag: prețuri, TVA, poze și descrieri, în câteva minute în loc de ore.</p></div>
-      <div class="sis"><h3>Publicare automată</h3><p>Postări pe LinkedIn, Facebook, Instagram și TikTok, cu alertă când ceva se oprește.</p></div>
+      <div class="sis mare"><span class="n">11</span><div><h3>Sistemul meu de lucru: 11 departamente AI și un coordonator</h3><p>E sistemul cu care lucrez zilnic. Nimic nu pleacă spre un client fără aprobarea mea, iar postările pe LinkedIn pleacă doar din calendarul aprobat. Camera de control de pe pagină e varianta lui simplificată.</p></div></div>
+      <div class="sis"><span class="tag real">În producție, la firma pe care o administrez</span><h3>Plata deschide accesul și emite factura</h3><p>Plata cu cardul deschide singură accesul clientului, iar factura se emite în Keez. La verificarea din 2.12.2026: 5 plăți, 5 facturi, 5 accese, nicio diferență.</p></div>
+      <div class="sis"><span class="tag real">În producție, la un client</span><h3>Plată, factură, depozit</h3><p>Pentru un magazin online pe Wix: plata (xMoney) emite singură factura (NextUp) și trimite comanda la depozit, care face AWB-ul. 9 comenzi reale trecute prin flux până la 11.11.2026.</p></div>
+      <div class="sis"><span class="tag real">În producție</span><h3>Publicare automată</h3><p>Postări pe LinkedIn, Facebook, Instagram și TikTok, prin API-urile oficiale. Pe LinkedIn, publicarea se oprește singură dacă sistemul a fost schimbat fără confirmarea mea.</p></div>
     </div>
+    <h3 class="sub-sec">Demonstrații pe date de test, pe care ți le arăt în 15 minute</h3>
+    <div class="sist">
+      <div class="sis"><span class="tag demo">Demonstrație</span><h3>Cererea de ofertă devine ofertă ciornă</h3><p>Formularul clientului intră, oferta se calculează din lista ta de prețuri și iese marcată „de aprobat”. Un om o citește și o trimite.</p></div>
+      <div class="sis"><span class="tag demo">Demonstrație</span><h3>Cererile, într-o singură listă</h3><p>Cererile din formular, email și telefon ajung într-o listă fără dubluri, fiecare cu un om responsabil și cu o confirmare pentru client.</p></div>
+      <div class="sis"><span class="tag demo">Demonstrație</span><h3>Raportul săptămânal, făcut singur</h3><p>Din exportul de comenzi iese raportul cu ce a mers și ce nu, plus semnalele de alarmă, fără tabel făcut de mână.</p></div>
+    </div>
+    <p class="cta-sec"><a class="btn yes" href="#contact" data-ev="cta_audit_sisteme">Solicită un audit de automatizare AI</a></p>
   </section>
 
   <section class="sec" id="preturi">
@@ -415,7 +448,7 @@ h1 em{font-style:normal;color:var(--accent)}
       <div class="pas gratis"><span class="nr">Pasul 1</span><h3>Discuție de 15 minute</h3><span class="pret">Gratuit</span>
         <p>Îmi spui ce se repetă în firma ta. Îți spun sincer dacă merită automatizat și de unde aș începe.</p></div>
       <div class="pas"><span class="nr">Pasul 2</span><h3>Audit de proces</h3><span class="pret">1.490 lei</span>
-        <p>Două sesiuni, harta proceselor, cât te costă azi în ore și în lei, plan pe 90 de zile. Suma se scade din implementare dacă mergem mai departe.</p></div>
+        <p>Serviciu separat de discuția gratuită. Două sesiuni, harta proceselor, cât te costă azi în ore și în lei, plan pe 90 de zile. Suma se scade din implementare dacă mergem mai departe.</p></div>
       <div class="pas"><span class="nr">Pasul 3</span><h3>Implementare</h3><span class="pret">de la 2.500 lei</span>
         <p>Prețul exact apare în ofertă, după audit, în funcție de câte sisteme legăm. Încep cu procesul care îți aduce cel mai mult timp înapoi.</p></div>
     </div>
@@ -467,24 +500,42 @@ h1 em{font-style:normal;color:var(--accent)}
     <div class="contact">
       <div>
         <span class="lbl">Primul pas</span>
-        <h2>Hai să vorbim 15 minute despre firma ta.</h2>
-        <p class="lead-in">Gratuit și fără prezentări de vânzare. Dacă ai rulat simularea, datele ei sunt deja în mesaj.</p>
+        <h2>Solicită un audit de automatizare AI.</h2>
+        <p class="lead-in">Prima discuție, de 15 minute, e gratuită și nu te obligă la nimic. Auditul complet e un serviciu separat, de 1.490 lei, pe care îl comanzi doar dacă vrei să mergem mai departe. Suma se scade din implementare.</p>
+        <ul class="pasi-mici">
+          <li>Îți răspund în cel mult 24 de ore, într-o zi lucrătoare.</li>
+          <li>Folosesc datele doar ca să te contactez despre cererea ta.</li>
+          <li>Nu te abonez la nimic.</li>
+        </ul>
         <p class="alt">Sau scrie direct la <a href="mailto:mariancristianmarin1988@gmail.com">mariancristianmarin1988@gmail.com</a></p>
       </div>
       <form class="form" id="contactForm" novalidate>
         <div class="row">
-          <div class="fg"><label for="nume">Nume *</label><input type="text" id="nume" name="nume" autocomplete="name" required /><span class="err" id="err-nume"></span></div>
-          <div class="fg"><label for="email">Email *</label><input type="email" id="email" name="email" autocomplete="email" required /><span class="err" id="err-email"></span></div>
+          <div class="fg"><label for="nume">Nume *</label><input type="text" id="nume" name="nume" autocomplete="name" maxlength="80" required /><span class="err" id="err-nume"></span></div>
+          <div class="fg"><label for="email">Email *</label><input type="email" id="email" name="email" autocomplete="email" maxlength="120" required /><span class="err" id="err-email"></span></div>
         </div>
         <div class="row">
-          <div class="fg"><label for="telefon">Telefon <span class="opt2">(opțional)</span></label><input type="tel" id="telefon" name="telefon" autocomplete="tel" /></div>
-          <div class="fg"><label for="firma">Firma</label><input type="text" id="firma" name="firma" autocomplete="organization" /></div>
+          <div class="fg"><label for="firma">Firma *</label><input type="text" id="firma" name="firma" autocomplete="organization" maxlength="120" required /><span class="err" id="err-firma"></span></div>
+          <div class="fg"><label for="telefon">Telefon <span class="opt2">(opțional)</span></label><input type="tel" id="telefon" name="telefon" autocomplete="tel" maxlength="30" /><span class="err" id="err-telefon"></span></div>
         </div>
-        <div class="fg"><label for="mesaj">Ce faci de mână și ai vrea să meargă singur? *</label><textarea id="mesaj" name="mesaj" placeholder="De exemplu: comenzile din email le trecem de mână în SmartBill" required></textarea><span class="err" id="err-mesaj"></span></div>
-        <div class="fg gd"><input type="checkbox" id="gdpr" name="gdpr" required /><label for="gdpr">Sunt de acord cu <a href="privacy.html">Politica de confidențialitate</a> și cu prelucrarea datelor în scopul contactării. *</label></div>
+        <div class="row">
+          <div class="fg"><label for="domeniu">Domeniul firmei *</label><select id="domeniu" name="domeniu" required>
+            <option value="">Alege</option><option value="magazin">Magazin online</option><option value="distributie">Distribuție, vânzări B2B</option><option value="productie">Producție, atelier</option><option value="servicii">Servicii cu programări</option><option value="constructii">Construcții, instalații</option><option value="transport">Transport, logistică</option><option value="contabilitate">Contabilitate</option><option value="altul">Altul</option>
+          </select><span class="err" id="err-domeniu"></span></div>
+          <div class="fg"><label for="angajati">Câți oameni lucrează în firmă? *</label><select id="angajati" name="angajati" required>
+            <option value="">Alege</option><option>1-4</option><option>5-20</option><option>21-50</option><option>51-100</option><option>peste 100</option>
+          </select><span class="err" id="err-angajati"></span></div>
+        </div>
+        <div class="fg"><label for="mesaj">Ce se repetă în firma ta și ai vrea să meargă singur? *</label><textarea id="mesaj" name="mesaj" maxlength="1500" placeholder="De exemplu: copiem zilnic comenzile din email în SmartBill" required></textarea><span class="err" id="err-mesaj"></span></div>
+        <div class="fg"><label for="programe">Ce programe folosiți? <span class="opt2">(opțional)</span></label><input type="text" id="programe" name="programe" maxlength="200" placeholder="De exemplu: SmartBill, Excel, Gomag" /><span class="err" id="err-programe"></span></div>
+        <div class="hp" aria-hidden="true"><label for="website">Nu completa acest câmp</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off" /></div>
+        <input type="hidden" id="pornit" name="pornit" />
+        <div class="fg gd"><input type="checkbox" id="gdpr" name="gdpr" required /><label for="gdpr">Am citit <a href="privacy.html">Politica de confidențialitate</a> și sunt de acord să fiu contactat despre această cerere. *</label></div>
         <span class="err" id="err-gdpr" style="color:var(--accent);font-size:.8rem"></span>
-        <button type="submit" class="btn yes">Trimite, vreau discuția de 15 minute</button>
-        <div class="trimis" id="formSuccess"><h3>Mesaj trimis.</h3><p>Îți răspund în cel mult 24 de ore. Verifică și folderul Spam.</p></div>
+        <p class="err-gen" id="err-_" role="alert"></p>
+        <button type="submit" class="btn yes">Trimite cererea</button>
+        <p class="nota-trimite">Trimiterea e gratuită. Îți propun întâi discuția de 15 minute; auditul plătit începe doar dacă îl comanzi.</p>
+        <div class="trimis" id="formSuccess" role="status"><h3>Cererea a ajuns la mine.</h3><p>Îți răspund în cel mult 24 de ore, într-o zi lucrătoare, cu două variante de oră pentru discuția de 15 minute. Verifică și folderul Spam.</p></div>
       </form>
     </div>
   </section>
@@ -869,29 +920,58 @@ $('send').onclick = () => {
     `Estimare: ~${c.ore} ore pe lună manual, ~${c.oreInapoi} ore și ~${c.lei} lei pe lună de recuperat`,
   ].filter(Boolean).join('\n');
   if (c.firma) $('firma').value = c.firma;
+  if ([...$('domeniu').options].some(o => o.value === c.dom)) $('domeniu').value = c.dom;
   $('contact').scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block: 'start'});
   setTimeout(() => $('nume').focus({preventScroll: true}), reduce ? 0 : 600);
 };
 
 
-// formularul de contact: acelasi serviciu EmailJS ca pe site-ul vechi
+// formularul de audit: in test (127.0.0.1/localhost, ?test=1) merge la serverul local MAO; pe site, prin EmailJS
 (function(){
   const form = $('contactForm'), ok = $('formSuccess');
-  const err = (id, m) => { $('err-' + id).textContent = m; };
+  const local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+  const endpoint = local && new URLSearchParams(location.search).get('test') === '1' ? 'http://127.0.0.1:8772/lead' : null;
+  const ev = (n, d) => window.masurare && window.masurare(n, d);
+  $('pornit').value = String(Date.now());
+  let inceput = false;
+  form.addEventListener('input', () => { if (!inceput) { inceput = true; ev('formular_inceput'); } });
+  const err = (id, m) => { const e = $('err-' + id); if (e) e.textContent = m; const i = $(id); if (i) i.classList.toggle('error', !!m); };
+  const campuri = ['nume', 'email', 'firma', 'domeniu', 'angajati', 'mesaj', 'gdpr', '_'];
+  const arataSucces = () => { [...form.children].forEach(c => { if (c !== ok) c.style.display = 'none'; }); ok.style.display = 'block'; ok.focus && ok.focus(); };
   form.addEventListener('submit', e => {
     e.preventDefault();
-    ['nume', 'email', 'mesaj', 'gdpr'].forEach(id => err(id, ''));
+    campuri.forEach(id => err(id, ''));
     let valid = true;
-    if (!$('nume').value.trim()) { err('nume', 'Scrie-ți numele, te rog.'); valid = false; }
-    const em = $('email').value.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { err('email', 'Adresa de email nu pare validă.'); valid = false; }
-    if (!$('mesaj').value.trim()) { err('mesaj', 'Spune-mi pe scurt ce vrei să automatizezi.'); valid = false; }
+    const v = id => ($(id).value || '').trim();
+    if (!v('nume')) { err('nume', 'Scrie-ți numele, te rog.'); valid = false; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v('email'))) { err('email', 'Adresa de email nu pare validă.'); valid = false; }
+    if (!v('firma')) { err('firma', 'Scrie numele firmei.'); valid = false; }
+    if (!v('domeniu')) { err('domeniu', 'Alege domeniul.'); valid = false; }
+    if (!v('angajati')) { err('angajati', 'Alege numărul de oameni.'); valid = false; }
+    if (v('mesaj').length < 10) { err('mesaj', 'Spune-mi pe scurt ce se repetă în firmă.'); valid = false; }
     if (!$('gdpr').checked) { err('gdpr', 'Am nevoie de acordul tău ca să te pot contacta.'); valid = false; }
-    if (!valid) return;
+    if (!valid) { ev('formular_invalid'); return; }
+    // anti-spam: campul capcana e invizibil pentru oameni; daca e completat, nu trimitem si NU aratam confirmare
+    if (v('website')) { ev('formular_spam'); err('_', 'Cererea nu a putut fi trimisă. Scrie-mi direct pe email: mariancristianmarin1988@gmail.com'); return; }
     const btn = form.querySelector('button[type="submit"]'); btn.textContent = 'Se trimite...'; btn.disabled = true;
-    emailjs.sendForm('service_42fdawn', 'template_j4048ov', form, 'wCTMCOwOgxMOp6eAL')
-      .then(() => { [...form.children].forEach(c => { if (c !== ok) c.style.display = 'none'; }); ok.style.display = 'block'; })
-      .catch(() => { btn.textContent = 'Nu s-a trimis. Încearcă din nou'; btn.disabled = false; });
+    // trimis in mai putin de 3 secunde de la incarcare (ex. completare automata): asteptam restul, apoi trimitem
+    const asteapta = Math.max(0, 3000 - (Date.now() - Number($('pornit').value || 0)));
+    const esec = (m) => { btn.textContent = 'Trimite cererea'; btn.disabled = false; err('_', m || 'Nu s-a trimis. Încearcă din nou sau scrie-mi pe email.'); ev('formular_eroare'); };
+    setTimeout(() => { if (endpoint) {
+      const date = {}; new FormData(form).forEach((x, k) => { date[k] = x; }); date.gdpr = $('gdpr').checked;
+      fetch(endpoint, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(date)})
+        .then(r => r.json().then(j => ({r, j})))
+        .then(({r, j}) => {
+          if (r.ok && j.ok) { ev('formular_trimis', {duplicat: j.duplicat, clasa: j.clasa}); arataSucces(); return; }
+          const er = (j && j.erori) || {};
+          Object.keys(er).forEach(k => err(campuri.includes(k) ? k : '_', er[k]));
+          esec(er._ || er._spam || 'Verifică câmpurile marcate.');
+        }).catch(() => esec());
+    } else {
+      emailjs.sendForm('service_42fdawn', 'template_j4048ov', form, 'wCTMCOwOgxMOp6eAL')
+        .then(() => { ev('formular_trimis'); arataSucces(); })
+        .catch(() => esec());
+    } }, asteapta);
   });
 })();
 
