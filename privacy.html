@@ -3,149 +3,59 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Politica de Confidențialitate - Marian Cristian Marin</title>
+  <title>Politica de Confidențialitate - Dirijor</title>
 <meta name="description" content="Cum prelucrează Marian Cristian Marin datele din formularul de audit: ce date, de ce, cât timp și ce drepturi ai." />
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link href="fonts.css" rel="stylesheet" />
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    :root {
-      --bg: #F5F1EA;
-      --bg-section: #FFFDF9;
-      --text: #1D1B17;
-      --text-light: #3A362F;
-      --accent: #2F6B57;
-      --accent-dark: #1D1B17;
-      --border: #E3DCCF;
-      --font: 'Inter', sans-serif;
-      --radius: 12px;
-    }
-    html { scroll-behavior: smooth; }
-    body {
-      background-color: var(--bg);
-      color: var(--text);
-      font-family: var(--font);
-      font-size: 17px;
-      line-height: 1.85;
-      -webkit-font-smoothing: antialiased;
-    }
-    header {
-      background: #fff;
-      border-bottom: 2px solid var(--border);
-      padding: 18px 24px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      position: sticky;
-      top: 0;
-      z-index: 100;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
-    }
-    header a { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 1rem; }
-    header a:hover { text-decoration: underline; }
-    .header__logo { font-weight: 800; font-size: 1.1rem; color: var(--text); }
-    .profile-hero {
-      background: linear-gradient(135deg, #1D1B17 0%, #26231E 55%, #2F2B24 100%);
-      padding: 60px 24px 50px;
-      text-align: center;
-      color: #fff;
-    }
-    .profile-hero__img-wrap {
-      width: 130px; height: 130px;
-      border-radius: 50%; overflow: hidden;
-      border: 4px solid var(--accent);
-      margin: 0 auto 20px;
-      box-shadow: 0 8px 24px rgba(196,83,45,0.35);
-      background: #ffffff;
-    }
-    .profile-hero__img-wrap img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
-    .profile-hero h1 { font-size: 2rem; font-weight: 800; margin-bottom: 8px; }
-    .profile-hero p { font-size: 1rem; opacity: 0.85; max-width: 520px; margin: 0 auto; }
-    .container { max-width: 800px; margin: 0 auto; padding: 48px 24px 80px; }
-    h2 {
-      font-size: 1.4rem; font-weight: 700; color: var(--text);
-      margin: 44px 0 14px; padding-bottom: 10px;
-      border-bottom: 2px solid var(--accent); line-height: 1.4;
-    }
-    p { margin-bottom: 14px; color: var(--text-light); font-size: 1rem; }
-    ul { margin: 12px 0 18px 0; padding-left: 0; list-style: none; }
-    ul li {
-      color: var(--text-light); font-size: 1rem;
-      padding: 8px 0 8px 28px; position: relative;
-      border-bottom: 1px solid var(--border);
-    }
-    ul li:last-child { border-bottom: none; }
-    ul li::before { content: '→'; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
-    .highlight { color: var(--accent-dark); font-weight: 600; }
-    .contact-box {
-      background: var(--bg-section); border: 1px solid var(--border);
-      border-left: 4px solid var(--accent); border-radius: var(--radius);
-      padding: 22px 26px; margin: 18px 0;
-    }
-    .contact-box h3 { font-size: 1.05rem; font-weight: 700; color: var(--text); margin-bottom: 12px; }
-    .contact-box p { margin-bottom: 6px; font-size: 0.95rem; }
-    .contact-box a { color: var(--accent-dark); font-weight: 500; text-decoration: none; }
-    .contact-box a:hover { text-decoration: underline; }
-    .intro-box {
-      background: #EFE9DF; border: 1px solid #D6CFC2;
-      border-radius: var(--radius); padding: 20px 24px;
-      margin: 20px 0 36px; font-size: 1rem; color: #1e3a5f; line-height: 1.7;
-    }
-    .intro-box strong { color: #1d4ed8; }
-    .last-updated { font-size: 0.85rem; color: #6A645A; margin-bottom: 24px; font-style: italic; }
-    .page-title { font-size: 1.7rem; font-weight: 800; margin-bottom: 8px; color: var(--text); }
-    footer {
-      background: #1D1B17; color: #ccc;
-      padding: 32px 24px; text-align: center; font-size: 0.9rem;
-    }
-    footer a { color: #F3DCCF; text-decoration: none; }
-    footer a:hover { text-decoration: underline; }
-    .footer__anpc {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 32px;
-  flex-wrap: wrap;
-  margin-top: 18px;
-  padding-top: 18px;
-  border-top: 1px solid #3A362F;
+  <link href="brand.css" rel="stylesheet" />
+<style>
+:root{--text:var(--ink);--text-light:var(--ink);--accent:var(--petrol);--accent-dark:var(--ink);--bg-section:var(--mist)}
+html{scroll-behavior:smooth}
+body{font-size:17px;line-height:1.8}
+header{background:#FFFFFF;border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100}
+header a{color:var(--petrol);text-decoration:underline;text-underline-offset:3px;font-weight:600;font-size:15px;padding:12px 0;display:inline-block}
+.header__logo{font-family:var(--font-display);font-weight:800;font-size:20px;color:var(--petrol)}
+.profile-hero{background:var(--petrol);padding:56px 24px 48px;text-align:center;color:#FFFFFF}
+.profile-hero__img-wrap{width:130px;height:130px;border-radius:50%;overflow:hidden;border:4px solid var(--petrol-soft);margin:0 auto 20px;background:var(--petrol-soft)}
+.profile-hero__img-wrap img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
+.profile-hero h1{font-size:32px;line-height:38px;font-weight:800;color:#FFFFFF;margin-bottom:8px;text-align:center}
+.profile-hero p{font-size:17px;line-height:26px;color:#FFFFFF;max-width:520px;margin:0 auto}
+.container{max-width:800px;margin:0 auto;padding:48px 24px 80px}
+h2{font-size:28px;line-height:34px;font-weight:700;color:var(--ink);margin:44px 0 14px;padding-bottom:10px;border-bottom:2px solid var(--petrol)}
+p{margin-bottom:14px;color:var(--ink);font-size:16px;line-height:1.75}
+ul{margin:12px 0 18px 0;padding-left:0;list-style:none}
+ul li{color:var(--ink);font-size:16px;padding:8px 0 8px 28px;position:relative;border-bottom:1px solid var(--line)}
+ul li:last-child{border-bottom:none}
+ul li::before{content:'→';position:absolute;left:0;color:var(--petrol);font-weight:700}
+a{color:var(--petrol);text-underline-offset:3px}
+.highlight{color:var(--ink);font-weight:600}
+.contact-box{background:var(--mist);border:1px solid var(--line);border-left:4px solid var(--petrol);border-radius:var(--r-sm);padding:22px 26px;margin:18px 0}
+.contact-box h3{font-size:20px;line-height:26px;font-weight:700;color:var(--ink);margin-bottom:12px}
+.contact-box p{margin-bottom:6px;font-size:16px}
+.contact-box a{color:var(--petrol);font-weight:600}
+.intro-box{background:var(--petrol-soft);border-radius:var(--r-sm);padding:20px 24px;margin:20px 0 36px;font-size:16px;color:var(--ink);line-height:1.7}
+.intro-box strong{color:var(--ink)}
+.last-updated{font-size:14px;color:var(--ink-muted);margin-bottom:24px}
+.page-title{font-size:clamp(28px,5vw,36px);line-height:1.17;font-weight:800;letter-spacing:-.02em;margin-bottom:8px;color:var(--ink)}
+footer{background:var(--petrol);color:#FFFFFF;padding:32px 24px;text-align:center;font-size:14px}
+footer p{color:#FFFFFF;font-size:14px;line-height:20px;margin-bottom:0}
+footer a{color:#FFFFFF;text-decoration:underline;text-underline-offset:3px}
+.footer__anpc{display:flex;justify-content:center;align-items:center;gap:24px;flex-wrap:wrap;margin-top:18px;padding-top:18px;border-top:1px solid #FFFFFF40}
+.footer__anpc-link{display:inline-block;line-height:0;background:#FFFFFF;border-radius:var(--r-sm);padding:4px 8px}
+.footer__anpc-img{width:250px!important;height:50px!important;max-width:250px!important;max-height:50px!important;object-fit:contain!important;display:block!important}
+@media (max-width:640px){
+  .profile-hero h1{font-size:28px;line-height:34px}
+  h2{font-size:24px;line-height:30px}
+  body{font-size:16px}
+  .footer__anpc-img{width:180px!important;height:40px!important}
 }
-.footer__anpc-link {
-  display: inline-block;
-  opacity: 0.9;
-  transition: opacity 0.2s;
-  line-height: 0;
-}
-.footer__anpc-link:hover { opacity: 1; }
-.footer__anpc-img {
-  width: 250px !important;
-  height: 50px !important;
-  max-width: 250px !important;
-  max-height: 50px !important;
-  object-fit: contain !important;
-  background: #ffffff;
-  border-radius: 8px;
-  padding: 4px 8px;
-  display: block !important;
-}
-    @media (max-width: 640px) {
-      .profile-hero h1 { font-size: 1.5rem; }
-      h2 { font-size: 1.2rem; }
-      body { font-size: 16px; }
-      .footer__anpc-img { width: 180px; height: 40px; }
-    }
-  </style>
-<style id="hartie">
-p a,li a,td a{color:#2F6B57}
-nav a,.top a,footer a{display:inline-block;padding:6px 0}
-:focus-visible{outline:2px solid #2F6B57;outline-offset:2px}
-footer p{color:#D6CFC2} footer p a{color:#F3DCCF} .profile-hero p{color:#F5F1EA} .intro-box{color:#3A362F} .intro-box strong{color:#1D1B17}
 </style>
+<script src="masurare.js" defer></script>
 </head>
 <body>
 
 <header>
-  <span class="header__logo">Marian Cristian Marin</span>
+  <span class="header__logo">Dirijor</span>
   <a href="index.html">&larr; Înapoi la site</a>
 </header>
 
@@ -153,7 +63,7 @@ footer p{color:#D6CFC2} footer p a{color:#F3DCCF} .profile-hero p{color:#F5F1EA}
   <div class="profile-hero__img-wrap">
     <img src="marian-profile.png" alt="Marian Cristian Marin" />
   </div>
-  <h1>Marian Cristian Marin</h1>
+  <h1>Marian Marin, fondator Dirijor</h1>
   <p>Specialist în automatizări AI pentru firme. Implementez fluxuri care funcționează.</p>
 </div>
 
@@ -221,7 +131,9 @@ footer p{color:#D6CFC2} footer p a{color:#F3DCCF} .profile-hero p{color:#F5F1EA}
   </ul>
 
   <h2>8. Utilizarea Cookie-urilor</h2>
-  <p>În prezent, acest site nu plasează cookie-uri proprii și nu folosește cookie-uri de tracking sau publicitate de la terțe părți. Dacă vom introduce în viitor cookie-uri de analiză sau marketing, vom actualiza această secțiune și vom solicita consimțământul dumneavoastră în prealabil, conform legii.</p>
+  <p>În prezent, acest site nu plasează cookie-uri proprii și nu folosește cookie-uri de tracking sau publicitate de la terțe părți. </p>
+  <p>Pentru statistici de trafic folosim Umami Cloud, un instrument care nu plasează cookie-uri și nu colectează date care vă identifică. Vedem doar cifre agregate: numărul de vizite, paginile vizitate, de unde vine traficul (de exemplu LinkedIn), tipul de dispozitiv și țara, plus acțiuni pe site, precum apăsarea unui buton sau trimiterea formularului. Datele de trafic se păstrează 6 luni.</p>
+  <p>Dacă vom introduce în viitor cookie-uri de analiză sau marketing, vom actualiza această secțiune și vom solicita consimțământul dumneavoastră în prealabil, conform legii.</p>
 
   <h2>9. Securitatea Datelor</h2>
   <p>Implementăm măsuri tehnice și organizatorice adecvate: conexiune HTTPS, acces restricționat la date, audit periodic al securității.</p>

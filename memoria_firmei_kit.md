@@ -93,4 +93,4 @@ Ce nu există încă: [ex. „nu avem magazin online”] - nu-l presupune.
 
 Prima variantă: o oră, cu harta, regulamentul și o singură fișă (domeniul care te costă cele mai multe ore; testul gratuit „Unde pierde firma ta ore” îți spune care e). Restul se adaugă pe măsură ce agentul primește sarcini noi.
 
-Marian Cristian Marin · automatizare cu AI pentru firme
+Dirijor · automatizare cu AI pentru firme

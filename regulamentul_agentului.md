@@ -85,4 +85,4 @@ Sub praguri, poți trimite singur, după regulile de mai sus: [lista lucrurilor 
 
 În experimentul Anthropic în care un AI a condus un magazin (Project Vend), agentul a dat reduceri oricui a cerut frumos și a vândut produse sub cost. În faza a doua, procedurile scrise și listele de verificare au ajutat mai mult decât orice altceva. Regulamentul de mai sus e varianta lor pentru o firmă mică.
 
-Marian Cristian Marin · automatizare cu AI pentru firme
+Dirijor · automatizare cu AI pentru firme

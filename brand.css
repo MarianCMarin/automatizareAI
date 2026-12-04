@@ -1,0 +1,27 @@
+/* Brand book Marian, 4.12.2026. Sursa: config/brand_marian.json. Petrol + coral, fonturi gazduite local.
+   Regula coralului: doar umplutura butonului principal si a unui singur lucru important pe ecran; text pe coral = ink. */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --white:#FFFFFF;--mist:#F2F7F5;--petrol:#0F4C4A;--petrol-soft:#CFE7DF;--coral:#FF6B4A;--coral-soft:#FFE6DF;
+  --ink:#0E2F2E;--ink-muted:#4A6260;--line:#C9DAD6;--line-strong:#7A9692;--success:#1E6B45;--error:#B42318;
+  --font-display:"Plus Jakarta Sans","Segoe UI",Arial,sans-serif;--font-text:Inter,"Segoe UI",Arial,sans-serif;
+  --r-sm:10px;--r-lg:16px;
+  --shadow:0 1px 2px #0E2F2E14,0 2px 8px #0E2F2E12;
+  --focus:0 0 0 2px #FFFFFF,0 0 0 4px #0F4C4A;
+}
+html{scroll-behavior:smooth}
+body{background:var(--white);color:var(--ink);font-family:var(--font-text);font-size:16px;line-height:24px;-webkit-font-smoothing:antialiased}
+h1,h2,h3,.display{font-family:var(--font-display);color:var(--ink);text-align:left}
+b,strong{font-weight:600}
+a{color:var(--petrol)}
+.caption{font-size:13px;line-height:18px;font-weight:500;color:var(--ink-muted)}
+:focus-visible{outline:2px solid transparent;box-shadow:var(--focus)}
+.on-petrol :focus-visible{box-shadow:0 0 0 2px #0F4C4A,0 0 0 4px #FFFFFF}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-family:var(--font-text);font-weight:600;font-size:16px;line-height:24px;padding:12px 22px;border-radius:var(--r-sm);border:1.5px solid transparent;cursor:pointer;text-decoration:none;min-height:48px}
+.btn-coral{background:var(--coral);color:var(--ink);border-color:var(--coral)}
+.btn-coral:hover{background:#FF7F62;border-color:#FF7F62}
+.btn-petrol{background:var(--petrol);color:#FFFFFF;border-color:var(--petrol)}
+.btn-petrol:hover{background:#0B3A38;border-color:#0B3A38}
+.btn-line{background:var(--white);color:var(--petrol);border-color:var(--petrol)}
+.btn-line:hover{background:var(--petrol-soft)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

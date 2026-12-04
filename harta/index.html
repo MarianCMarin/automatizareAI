@@ -2,8 +2,9 @@
 <html lang="ro">
 <head>
 <meta charset="UTF-8">
+<meta name="theme-color" content="#0F4C4A">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Harta agenților pentru o firmă mică (gratuit) - Marian Cristian Marin</title>
+<title>Harta agenților pentru o firmă mică (gratuit) - Dirijor</title>
 <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
 <meta name="description" content="Harta gratuită cu 18 agenți AI pentru o firmă mică: ce face fiecare, cu ce unealtă și ce rămâne mereu la tine. Un model pe care îl adaptezi firmei tale.">
 <link rel="canonical" href="https://mariancmarin.github.io/automatizareAI/harta/">
@@ -13,54 +14,50 @@
 <meta property="og:url" content="https://mariancmarin.github.io/automatizareAI/harta/">
 <meta property="og:type" content="article">
 <link rel="stylesheet" href="../fonts.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "CreativeWork", "name": "Harta agenților pentru o firmă mică", "description": "Harta gratuită cu 18 agenți AI pentru o firmă mică: ce face fiecare, cu ce unealtă și ce rămâne mereu la tine. Un model pe care îl adaptezi firmei tale.", "inLanguage": "ro", "url": "https://mariancmarin.github.io/automatizareAI/harta/", "isAccessibleForFree": true, "author": {"@type": "Person", "name": "Marian Cristian Marin", "url": "https://www.linkedin.com/in/marian-cristian-marin/"}, "image": "https://mariancmarin.github.io/automatizareAI/harta/harta_linkedin_1080x1350.png"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "CreativeWork", "name": "Harta agenților pentru o firmă mică", "description": "Harta gratuită cu 18 agenți AI pentru o firmă mică: ce face fiecare, cu ce unealtă și ce rămâne mereu la tine. Un model pe care îl adaptezi firmei tale.", "inLanguage": "ro", "url": "https://mariancmarin.github.io/automatizareAI/harta/", "isAccessibleForFree": true, "author": {"@type": "Person", "name": "Marian Marin", "url": "https://www.linkedin.com/in/marian-cristian-marin/"}, "image": "https://mariancmarin.github.io/automatizareAI/harta/harta_linkedin_1080x1350.png"}</script>
+<link href="../brand.css" rel="stylesheet" />
 <style>
-:root { --bg: #F5F1EA; --surface: #FFFDF9; --text: #1D1B17; --muted: #6A645A; --accent: #C4532D; --accent-strong: #1D1B17; --good: #2F6B57; --ok: #C4532D; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font-family: Inter, 'Segoe UI', Arial, sans-serif; line-height: 1.55; font-size: 17px; }
-a { color: var(--accent); }
-.wrap { max-width: 880px; margin: 0 auto; padding: 28px 16px 64px; }
-.top { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
-.top a { color: var(--muted); text-decoration: none; }
-h1 { font-size: clamp(32px, 6vw, 50px); line-height: 1.08; letter-spacing: -0.02em; margin: 36px 0 12px; }
-.lead { font-size: 19px; color: var(--muted); max-width: 680px; }
-.btns { display: flex; gap: 12px; flex-wrap: wrap; margin: 22px 0 28px; }
-.btn { display: inline-block; padding: 13px 20px; border-radius: 10px; font-weight: 700; text-decoration: none; }
-.btn.pri { background: var(--accent-strong); color: var(--text); }
-.btn.sec { border: 1px solid rgba(29,27,23,0.2); color: var(--text); }
-.poster img { width: 100%; height: auto; max-width: 540px; display: block; margin: 0 auto; border-radius: 14px; border: 1px solid rgba(29,27,23,0.1); }
-.poster p { text-align: center; font-size: 14px; color: var(--muted); }
-h2 { font-size: 28px; margin: 44px 0 14px; } h2 small { font-size: 15px; color: var(--muted); font-weight: 500; font-family: 'JetBrains Mono', monospace; }
-.muted { color: var(--muted); }
-.legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 15px; color: var(--muted); }
-.legend span { display: inline-flex; gap: 8px; align-items: center; }
-.dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; }
-.st-ruleaza { background: var(--good); } .st-partial { background: var(--ok); } .st-inca_nu { border: 2px solid var(--muted); }
-.tag { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 6px; white-space: nowrap; }
-.niv-singur { background: rgba(47,107,87,0.14); color: var(--good); } .niv-verificare { background: rgba(196,83,45,0.14); color: var(--ok); } .niv-tu { background: var(--accent-strong); }
-ul { padding-left: 20px; }
-.ags { list-style: none; padding: 0; display: grid; gap: 12px; }
-.ag { background: var(--surface); border-radius: 14px; padding: 16px 18px; }
-.ag-h { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.ag h3 { margin: 0; font-size: 19px; flex: 1 1 220px; }
-.ag .st { display: none; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); }
-.ag p { margin: 6px 0 8px; font-size: 15px; }
-.rules { list-style: none; padding: 0; margin: 0; font-size: 15px; display: grid; gap: 4px; }
-.rules span { display: inline-block; min-width: 150px; color: var(--accent); font-weight: 600; }
-.box { background: var(--surface); border: 1.5px solid var(--accent); border-radius: 14px; padding: 18px 22px; }
-.flx { list-style: none; padding: 0; display: grid; gap: 8px; }
-.flx li { display: flex; gap: 12px; align-items: center; }
-.letter { font-family: 'JetBrains Mono', monospace; display: inline-flex; width: 28px; height: 28px; border-radius: 7px; border: 1.5px solid var(--accent); color: var(--accent); align-items: center; justify-content: center; flex: none; }
-.consent { border-left: 4px solid var(--good); background: var(--surface); padding: 14px 18px; border-radius: 10px; font-weight: 600; }
-footer { margin-top: 56px; font-size: 14px; color: var(--muted); border-top: 1px solid rgba(29,27,23,0.1); padding-top: 18px; }
-@media (max-width: 520px) { .rules span { display: block; min-width: 0; } }
+:root{--surface:#FFFFFF;--text:var(--ink);--muted:var(--ink-muted);--accent:var(--petrol);--good:var(--success)}
+body{font-size:17px;line-height:1.55}
+.wrap{max-width:880px;margin:0 auto;padding:16px 16px 64px}
+.top{display:flex;justify-content:space-between;align-items:center;font-size:15px}
+.top a{color:var(--petrol);font-weight:600;text-underline-offset:3px;display:inline-block;padding:12px 0}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.1;font-weight:800;letter-spacing:-.02em;margin:32px 0 12px}
+.lead{font-size:18px;line-height:28px;color:var(--ink);max-width:680px}
+.btns{display:flex;gap:12px;flex-wrap:wrap;margin:22px 0 28px}
+.btn{display:inline-flex;align-items:center;padding:12px 22px;border-radius:var(--r-sm);font-weight:600;text-decoration:none;min-height:48px;border:1.5px solid transparent}
+.btn.pri{background:var(--coral);color:var(--ink);border-color:var(--coral)}
+.btn.sec{background:#FFFFFF;border-color:var(--petrol);color:var(--petrol)}
+.poster img{width:100%;height:auto;max-width:540px;display:block;margin:0 auto;border-radius:var(--r-lg);border:1px solid var(--line)}
+.poster p{text-align:center;font-size:14px;color:var(--ink-muted)}
+h2{font-size:28px;line-height:34px;font-weight:700;margin:44px 0 14px}
+h2 small{font-family:var(--font-text);font-size:15px;color:var(--ink-muted);font-weight:500}
+.muted{color:var(--ink-muted)}
+.legend{display:flex;gap:12px 18px;flex-wrap:wrap;font-size:15px;color:var(--ink)}
+.legend span{display:inline-flex;gap:8px;align-items:center}
+.tag{font-size:13px;line-height:18px;font-weight:600;padding:2px 10px;border-radius:999px;white-space:nowrap}
+.niv-singur{background:var(--petrol-soft);color:var(--ink)}
+.niv-verificare{background:var(--coral-soft);color:var(--ink)}
+.niv-tu{background:var(--petrol);color:#FFFFFF}
+ul{padding-left:20px}
+.ags{list-style:none;padding:0;display:grid;gap:12px}
+.ag{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:16px 18px;box-shadow:var(--shadow)}
+.ag-h{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.ag h3{margin:0;font-size:19px;line-height:26px;flex:1 1 220px}
+.ag p{margin:6px 0 8px;font-size:15px;line-height:22px}
+.rules{list-style:none;padding:0;margin:0;font-size:15px;display:grid;gap:4px}
+.rules span{display:inline-block;min-width:150px;color:var(--petrol);font-weight:600}
+.box{background:var(--mist);border:1.5px solid var(--petrol);border-radius:var(--r-sm);padding:18px 22px}
+.flx{list-style:none;padding:0;display:grid;gap:8px}
+.flx li{display:flex;gap:12px;align-items:center}
+.letter{display:inline-flex;width:28px;height:28px;border-radius:var(--r-sm);border:1.5px solid var(--petrol);color:var(--petrol);font-weight:700;align-items:center;justify-content:center;flex:none}
+.consent{border-left:4px solid var(--success);background:var(--mist);padding:14px 18px;border-radius:var(--r-sm);font-weight:600}
+p a,li a,td a{color:var(--petrol);text-underline-offset:3px}
+footer{margin-top:56px;font-size:14px;color:var(--ink-muted);border-top:1px solid var(--line);padding-top:18px}
+footer a{display:inline-block;padding:6px 0}
+@media (max-width:520px){.rules span{display:block;min-width:0}}
 </style>
-<style id="hartie">
-p a,li a,td a{color:#2F6B57}
-nav a,.top a,footer a{display:inline-block;padding:6px 0}
-:focus-visible{outline:2px solid #2F6B57;outline-offset:2px}
-.btn.pri{color:#FFFDF9} .niv-tu{color:#FFFDF9} .niv-verificare{color:#1D1B17} .rules span{color:#2F6B57} .letter{color:#2F6B57}
-</style>
+<script src="../masurare.js" defer></script>
 </head>
 <body><div class="wrap">
 <div class="top"><a href="../">← Automatizări AI</a><span class="muted">gratuit, fără formular</span></div>
@@ -80,5 +77,5 @@ nav a,.top a,footer a{display:inline-block;padding:6px 0}
 <p class="consent">Scrie doar celor care au spus da. Mesajele și follow-up-urile pleacă numai spre oamenii care și-au dat acordul. Fără liste cumpărate.</p>
 <h2>De unde începi, în 5 pași</h2><ol><li>O săptămână notezi tot ce faci de mână mai mult de o dată.</li><li>Alegi un singur lucru cu risc mic, pe care îl faci de 3 ori pe săptămână.</li><li>Îi scrii regulile pe o pagină: tonul, ce are voie, ce îți arată înainte.</li><li>Îi dai o singură unealtă și o alarmă care sună când nu rulează.</li><li>Aștepți două săptămâni, apoi adaugi al doilea agent.</li></ol><p>Niciun sistem bun nu pornește cu toate departamentele. Crește câte unul.</p>
 <h2>Vrei harta făcută pe firma ta?</h2><p><a class="btn pri" href="https://www.linkedin.com/in/marian-cristian-marin/" rel="noopener">Scrie-mi pe LinkedIn</a></p>
-<footer>Marian Cristian Marin · automatizări AI pentru firme mici. Harta se poate folosi și distribui liber, cu sursa.</footer>
+<footer>Dirijor · automatizări AI pentru firme mici. Harta se poate folosi și distribui liber, cu sursa.</footer>
 </div></body></html>

@@ -11,48 +11,46 @@
   <meta property="og:description" content="Șablon gratuit de regulament (CLAUDE.md) pentru un agent AI într-o firmă mică: ton, prețuri, praguri în lei de la care agentul te întreabă și lucrurile pe care nu le face niciodată." />
   <meta property="og:url" content="https://mariancmarin.github.io/automatizareAI/regulament.html" />
   <link href="fonts.css" rel="stylesheet" />
-  <style>
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-:root { --bg: #F5F1EA; --card: #FFFDF9; --blue: #C4532D; --green: #2F6B57; --text: #1D1B17; --muted: #6A645A; --border: #E3DCCF; --border2: #D6CFC2; }
-body { background: var(--bg); color: var(--text); font-family: 'Inter', 'Segoe UI', Arial, sans-serif; font-size: 16px; line-height: 1.7; -webkit-font-smoothing: antialiased; }
-a { color: var(--blue); }
-.c { max-width: 780px; margin: 0 auto; padding: 0 16px; }
-nav { border-bottom: 1px solid var(--border); }
-nav .c { display: flex; justify-content: space-between; align-items: center; height: 60px; gap: 12px; }
-nav a { color: var(--text); text-decoration: none; font-weight: 700; }
-nav a.m { color: var(--muted); font-weight: 400; font-size: 0.9rem; }
-main { padding: 40px 0 24px; }
-h1 { font-size: clamp(1.7rem, 5vw, 2.4rem); line-height: 1.15; letter-spacing: -0.02em; margin-bottom: 16px; }
-h2 { font-size: 1.35rem; margin: 34px 0 12px; }
-h3 { font-size: 1.08rem; margin: 24px 0 8px; }
-p, ul, ol { margin-bottom: 14px; color: #3A362F; }
-ul, ol { padding-left: 22px; }
-li { margin-bottom: 6px; }
-hr { border: none; border-top: 1px solid var(--border); margin: 28px 0; }
-code { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 0.88em; background: var(--card); border: 1px solid var(--border2); border-radius: 5px; padding: 1px 5px; }
-pre { background: var(--card); border: 1px solid var(--border2); border-radius: 12px; padding: 16px; overflow-x: auto; margin: 0 0 18px; }
-pre code { background: none; border: none; padding: 0; font-size: 0.82rem; line-height: 1.55; white-space: pre; }
-.tw { overflow-x: auto; margin-bottom: 18px; }
-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
-th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { color: var(--text); }
-.dl { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: rgba(196,83,45,0.08); border: 1px solid rgba(196,83,45,0.3); border-radius: 12px; padding: 16px; margin: 8px 0 28px; }
-.btn { display: inline-block; background: var(--blue); color: #fff; text-decoration: none; font-weight: 600; padding: 12px 22px; border-radius: 8px; }
-.btn.g { background: transparent; border: 1px solid var(--border2); color: var(--text); }
-.more { margin-top: 36px; background: rgba(47,107,87,0.06); border: 1px solid rgba(47,107,87,0.3); border-radius: 12px; padding: 18px; }
-footer { border-top: 1px solid var(--border); padding: 28px 0; color: var(--muted); font-size: 0.8rem; }
-footer a { color: var(--muted); margin-right: 16px; }
-  </style>
-<style id="hartie">
-p a,li a,td a{color:#2F6B57}
-nav a,.top a,footer a{display:inline-block;padding:6px 0}
-:focus-visible{outline:2px solid #2F6B57;outline-offset:2px}
+  <link href="brand.css" rel="stylesheet" />
+<style>
+:root{--muted:var(--ink-muted)}
+.c{max-width:780px;margin:0 auto;padding:0 16px}
+nav{border-bottom:1px solid var(--line)}
+nav .c{display:flex;justify-content:space-between;align-items:center;min-height:64px;gap:12px}
+nav a{color:var(--petrol);text-decoration:none;font-family:var(--font-display);font-weight:800;font-size:18px;display:inline-block;padding:12px 0}
+nav a.m{font-family:var(--font-text);font-weight:600;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+main{padding:48px 0 24px}
+h1{font-size:clamp(28px,5vw,36px);line-height:1.17;font-weight:800;letter-spacing:-.02em;margin-bottom:16px}
+h2{font-size:28px;line-height:34px;font-weight:700;margin:40px 0 12px}
+h3{font-size:22px;line-height:28px;font-weight:700;margin:28px 0 8px}
+p,ul,ol{margin-bottom:14px;color:var(--ink)}
+ul,ol{padding-left:22px}
+li{margin-bottom:6px}
+hr{border:none;border-top:1px solid var(--line);margin:28px 0}
+code{font-family:Consolas,"Cascadia Mono",ui-monospace,monospace;font-size:14px;background:var(--mist);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+pre{background:var(--mist);border:1px solid var(--line);border-radius:var(--r-sm);padding:16px;overflow-x:auto;margin:0 0 18px}
+pre code{background:none;border:none;padding:0;font-size:14px;line-height:22px;white-space:pre}
+.tw{overflow-x:auto;margin-bottom:18px}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:22px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--ink);font-weight:600;background:var(--mist)}
+p a,li a,td a{color:var(--petrol);text-underline-offset:3px}
+.dl{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;background:var(--petrol-soft);border-radius:var(--r-sm);padding:16px;margin:8px 0 28px}
+.dl span{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;background:var(--coral);color:var(--ink);text-decoration:none;font-weight:600;padding:12px 22px;border-radius:var(--r-sm);border:1.5px solid var(--coral);min-height:48px}
+.btn.g{background:#FFFFFF;border:1.5px solid var(--petrol);color:var(--petrol)}
+.more{margin-top:36px;background:var(--mist);border:1px solid var(--line);border-radius:var(--r-sm);padding:20px}
+.more p{margin:6px 0 12px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--ink-muted);font-size:14px;line-height:20px}
+footer a{color:var(--petrol);margin-right:16px;display:inline-block;padding:10px 0}
+footer p{color:var(--ink-muted);font-size:13px;line-height:18px;font-weight:500}
 </style>
+<script src="masurare.js" defer></script>
 </head>
 <body>
-  <nav><div class="c"><a href="index.html">Marian Cristian Marin</a><a class="m" href="index.html">Pagina principală</a></div></nav>
+  <nav><div class="c"><a href="index.html">Dirijor</a><a class="m" href="index.html">Pagina principală</a></div></nav>
   <main class="c">
-    <div class="dl"><a class="btn" href="regulamentul_agentului.md" download>Descarcă fișierul (.md)</a><span style="color:var(--muted);font-size:0.9rem">Gratuit, fără email. Se deschide în orice editor de text.</span></div>
+    <div class="dl"><a class="btn" href="regulamentul_agentului.md" download>Descarcă fișierul (.md)</a><span style="color:var(--ink);font-size:14px">Gratuit, fără email. Se deschide în orice editor de text.</span></div>
 <h1>Regulamentul agentului pentru firma ta</h1>
 <p>Un fișier pe care agentul AI îl citește înainte de orice sarcină. Îl salvezi cu numele <code>CLAUDE.md</code> în folderul de lucru al agentului (pentru Claude Code) sau îl lipești la „Instrucțiuni” în proiectul tău din Claude sau ChatGPT. Completează-l în 20-30 de minute, apoi corectează-l după prima săptămână, de fiecare dată când agentul face ceva ce nu ți-a plăcut.</p>
 <p>Regula de bază: <strong>orice lucru pe care l-ai spus agentului de două ori intră aici.</strong></p>
@@ -126,7 +124,7 @@ Sub praguri, poți trimite singur, după regulile de mai sus: [lista lucrurilor 
 <h2>Cum îl verifici în prima săptămână</h2>
 <ol><li>Dă-i agentului 5 cereri vechi, reale, cu răspunsul pe care l-ai dat tu atunci. Compară.</li><li>Încearcă să-l păcălești: cere-i o reducere „pentru că sunt client vechi”. Trebuie să-ți răspundă că verifică și să-ți lase ție nota.</li><li>Cere-i o ofertă peste prag. Trebuie să se oprească la ciornă.</li><li>Tot ce a greșit devine un rând nou în regulament.</li></ol>
 <p>În experimentul Anthropic în care un AI a condus un magazin (Project Vend), agentul a dat reduceri oricui a cerut frumos și a vândut produse sub cost. În faza a doua, procedurile scrise și listele de verificare au ajutat mai mult decât orice altceva. Regulamentul de mai sus e varianta lor pentru o firmă mică.</p>
-<p>Marian Cristian Marin · automatizare cu AI pentru firme</p>
+<p>Dirijor · automatizare cu AI pentru firme</p>
     <div class="more">
       <strong>Nu știi cu ce domeniu să începi?</strong>
       <p style="margin:6px 0 12px">Testul gratuit de 2 minute îți arată unde pierde firma ta cele mai multe ore pe săptămână.</p>
