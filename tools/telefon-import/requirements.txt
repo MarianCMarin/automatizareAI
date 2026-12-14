@@ -1,0 +1,2 @@
+# doar pentru iPhone (pentru Android e nevoie doar de adb, vezi README)
+pymobiledevice3>=11.77

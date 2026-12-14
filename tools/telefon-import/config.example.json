@@ -1,0 +1,6 @@
+{
+  "inbox_dir": "~/dirijor-video/inbox",
+  "first_run_max_age_days": 14,
+  "after_import_command": "claude -p \"Ai clipuri noi de la telefon in folderul curent. Citeste manifest.json si editeaza clipurile din RAW pentru dirijor.ai. Pune rezultatele in folderul EDITAT.\"",
+  "poll_seconds": 3
+}
