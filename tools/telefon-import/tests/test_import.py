@@ -46,8 +46,14 @@ class ImportTest(unittest.TestCase):
         (self.tmp / "phone" / "DCIM" / ".thumbnails").mkdir()
         (self.tmp / "phone" / "DCIM" / ".thumbnails" / "x.mp4").write_bytes(b"t")
         bindir = self.tmp / "bin"; bindir.mkdir()
-        adb = bindir / "adb"; adb.write_text(FAKE_ADB)
-        adb.chmod(adb.stat().st_mode | stat.S_IEXEC)
+        if os.name == "nt":
+            # Pe Windows un script cu shebang nu se poate executa: adb.bat il porneste cu Python.
+            (bindir / "fake_adb.py").write_text(FAKE_ADB)
+            (bindir / "adb.bat").write_text(
+                f'@"{sys.executable}" "%~dp0fake_adb.py" %*\r\n')
+        else:
+            adb = bindir / "adb"; adb.write_text(FAKE_ADB)
+            adb.chmod(adb.stat().st_mode | stat.S_IEXEC)
         os.environ["PATH"] = f"{bindir}{os.pathsep}{os.environ['PATH']}"
         os.environ["FAKE_PHONE"] = str(self.tmp / "phone")
         os.environ.pop("FAKE_STATE_LINE", None)
