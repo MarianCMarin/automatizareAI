@@ -33,9 +33,17 @@ O citește skill-ul video-use (varianta gratuită, vezi repo-ul automatizareAI, 
 - Un element apare exact pe cuvântul care îl numește, nu înainte
 - O listă rostită: elementele apar pe rând, pe cuvântul lor
 - Carduri de text: 1 la 15-20 secunde, maximum 3 pe video
-- Raluca rămâne pe tot ecranul; nimic nu atinge capul sau fața
+- Raluca NU trebuie să stea tot timpul în cadru (Marian, 25.12.2026). Când ideea o cere, locul ei
+  îl ia ecranul plin: o hartă, pașii 1-2-3-4, o listă. Revine în cadru pentru emoție și pentru final.
+- Când Raluca e în cadru, grafica nu îi atinge capul sau fața
 - Cadrul nu stă nemișcat: punch-in ușor (zoom 1,0 → 1,03) la fiecare tăietură
 - Interzis: imagini de stoc, tipografie kinetică, iconițe 3D, orice formulare de fitness, slăbit sau aspect fizic
+
+## Regie: video-ul se gândește ca o poveste, nu ca o editare
+- Claude lucrează ca scenarist, scenograf și regizor: întâi scrie scenele (ce vede omul, în ce ordine),
+  apoi taie și construiește. Marian aprobă scenariul, nu lista de tăieturi.
+- Alternanța dă dinamica: Raluca vorbind → ecran plin cu ideea → Raluca → ecran plin, după ritmul ideilor.
+- Exemplele de stil vin de la Marian și se adaugă aici.
 
 ## Hook
 - Mișcare din cadrul 0 (push-in ușor pe față)
