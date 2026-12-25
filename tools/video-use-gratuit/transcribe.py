@@ -41,7 +41,8 @@ PROMPT_EZITARI = {
     "en": "Umm, so, uh, like, you know, hmm, I mean, uh, um.",
 }
 # Cuvinte marcate ca ezitare (audio_event), ca să fie propuse pentru tăiere.
-EZITARI = re.compile(r"^[\W_]*(ă+|î+|a+h*|ă+m+|m+|h?m+|e+h*|u+h*|u+m+|h+m+)[\W_]*$", re.IGNORECASE)
+# „a”, „e”, „m” singure sunt cuvinte reale în română (te-a, n-e, m-a): se marchează doar formele lungite.
+EZITARI = re.compile(r"^[\W_]*(ă+|î+|a{2,}h*|a+h+|ă+m+|m{2,}|e{2,}h*|e+h+|u{2,}h*|u+h+|u+m+|h+m+)[\W_]*$", re.IGNORECASE)
 
 LACAT = Path(tempfile.gettempdir()) / "video_use_transcriere.lock"
 
