@@ -1,0 +1,59 @@
+# Fișa de stil: RESET (Raluca Marin)
+
+Completată pe 25.12.2026 din `config/brand.yaml` și `estilo_editare.md`, confirmată de Marian.
+O citește skill-ul video-use (varianta gratuită, vezi repo-ul automatizareAI, `tools/video-use-gratuit/`)
+înainte de fiecare video RESET.
+
+## Brand
+- Nume: RESET™, Raluca Marin
+- Tip de video: explicativ și poveste personală, calm, editorial. NU showreel energic.
+- Limba: română, cu diacritice
+
+## Culori
+- Fundal carduri și bandă de text: Ivory `#F6F1EB`
+- Text principal: Espresso `#2A211D` (nu negru pur)
+- Linii, borduri, accente: Champagne Gold `#D6C2A1`, cel mult ~15% din cadru
+- Cuvânt-cheie sau CTA: Burgundy `#6E1F28`, rar, doar pentru decizie sau acțiune
+- Interzis: fundaluri închise, efecte colorate, albastru implicit
+
+## Text și subtitrări
+- Font titluri, carduri și subtitrări: Coolvetica, fontul din videoclipul de referință (Marian, 25.12.2026).
+  Dacă nu e instalat pe laptop, se instalează întâi; până atunci Montserrat Bold.
+- Subtitrări: cuvânt cu cuvânt, pe timpul real, 3-4 cuvinte pe ecran
+- Poziție subtitrări: pe mijloc (pe piept), nu se mută
+- Subtitrările se văd întregi și în stânga, și în dreapta: niciun cuvânt tăiat la margine,
+  cu o margine sigură de cel puțin 8% pe fiecare parte (Marian, 25.12.2026)
+- Text pe ecran: doar accente scurte, maximum 3 cuvinte. Arată ideea, nu o scrie.
+
+## Logo
+- Fără logo în video (Marian, 25.12.2026)
+
+## Grafică animată
+- Viteză: calmă, zoom-uri lente, fără flash-uri
+- Un element apare exact pe cuvântul care îl numește, nu înainte
+- O listă rostită: elementele apar pe rând, pe cuvântul lor
+- Carduri de text: 1 la 15-20 secunde, maximum 3 pe video
+- Raluca rămâne pe tot ecranul; nimic nu atinge capul sau fața
+- Cadrul nu stă nemișcat: punch-in ușor (zoom 1,0 → 1,03) la fiecare tăietură
+- Interzis: imagini de stoc, tipografie kinetică, iconițe 3D, orice formulare de fitness, slăbit sau aspect fizic
+
+## Hook
+- Mișcare din cadrul 0 (push-in ușor pe față)
+- Un element vizual legat de hook în primele 3 secunde
+
+## Muzică
+- Folder: `social_scheduler/assets/music/` (melodii CC0)
+- Volum: ca până acum, 0,35, pat sonor discret sub voce, pe tot video-ul, cu fade (Marian, 25.12.2026)
+
+## Tăiere
+- Ritm: calm, o tăietură la 4-6 secunde
+- Se taie automat: „ăă”, bâlbâieli, reluări, pauze lungi; din reluări rămâne ultima variantă
+- Se păstrează: pauzele voite, dacă sunt marcate
+
+## Final (CTA)
+- O singură acțiune: un cuvânt de comentat SAU linkul din descriere, nu amândouă
+- Ultimele 3-4 secunde, în burgundy
+
+## Export
+- Format: 1080×1920, vertical 9:16
+- Unde se pune: Descărcări
