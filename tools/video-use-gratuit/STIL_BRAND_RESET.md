@@ -43,7 +43,17 @@ O citește skill-ul video-use (varianta gratuită, vezi repo-ul automatizareAI, 
 - Claude lucrează ca scenarist, scenograf și regizor: întâi scrie scenele (ce vede omul, în ce ordine),
   apoi taie și construiește. Marian aprobă scenariul, nu lista de tăieturi.
 - Alternanța dă dinamica: Raluca vorbind → ecran plin cu ideea → Raluca → ecran plin, după ritmul ideilor.
-- Exemplele de stil vin de la Marian și se adaugă aici.
+- Limbajul vizual există deja în proiect și se folosește (sursele: `workflows/video_style_references.md`,
+  R1-R8, și `estilo_editare.md`, „Regia vizuală”). Pe scurt, scenele din care se alege după cuvinte:
+  - **ecran împărțit**: sus ideea (o cifră, un fapt), jos fața Ralucăi;
+  - **pașii pe rând**: 1, 2, 3, 4 apar exact când îi spune;
+  - **harta**: ce te consumă → ce te reface, pe ecran plin;
+  - **capitolele**: CE SIMȚI / DE CE / CE FACI AZI, după un cârlig care rămâne sus;
+  - **tăietura pe obiect**: lucrul numit apare pe tot ecranul 0,5-1,5 s, vocea continuă;
+  - **cuvântul uriaș în spatele capului**: o cifră sau un termen din cârlig;
+  - **întrebarea tastată**, **contorul** („4 cafele. 0 energie.”), **lista care se aprinde**.
+- Ritmul: un eveniment vizual la 2-4 s în reels; Raluca nu stă mai mult de ~6 s la aceeași mărime.
+- Exemple noi de la Marian se adaugă în `workflows/video_style_references.md`.
 
 ## Hook
 - Mișcare din cadrul 0 (push-in ușor pe față)
