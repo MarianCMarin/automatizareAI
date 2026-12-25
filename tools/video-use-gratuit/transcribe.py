@@ -45,6 +45,11 @@ EZITARI = re.compile(r"^[\W_]*(ă+|î+|a+h*|ă+m+|m+|h?m+|e+h*|u+h*|u+m+|h+m+)[\
 
 LACAT = Path(tempfile.gettempdir()) / "video_use_transcriere.lock"
 
+# Consola Windows (cp1252) nu poate afișa diacriticele: fără asta, scriptul se oprește cu eroare la afișare.
+for _stream in (sys.stdout, sys.stderr):
+    if _stream and hasattr(_stream, "reconfigure") and (_stream.encoding or "").lower() != "utf-8":
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 
 def load_api_key() -> str:
     """Compatibilitate cu transcribe_batch.py: varianta locală nu are nevoie de cheie."""

@@ -43,6 +43,13 @@ pip install -e .
 pip install faster-whisper
 ```
 
+### 4b. Diacriticele în consola Windows
+Scripturile video-use afișează săgeți și diacritice; consola Windows se oprește cu eroare la ele.
+Setează o dată pentru totdeauna (apoi redeschide terminalul):
+```powershell
+setx PYTHONIOENCODING utf-8
+```
+
 ### 5. FFmpeg
 ```powershell
 if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) { winget install --id Gyan.FFmpeg -e }
@@ -55,9 +62,10 @@ New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills" | Out-Null
 cmd /c mklink /J "%USERPROFILE%\.claude\skills\video-use" "%USERPROFILE%\Developer\video-use"
 ```
 
-### 7. Copiază fișierul de stil
-Copiază `STIL_BRAND.md` (de lângă acest document) în folderul de proiecte video și completează-l
-împreună cu Marian (culori, font, logo, muzică). Claude îl citește la fiecare video.
+### 7. Fișa de stil
+Pentru RESET, fișa e deja completată și confirmată: `STIL_BRAND_RESET.md` (de lângă acest document,
+copie a `projects/raluca-maria-reset/editare_video/STIL_BRAND_RESET.md` din Newsletter). Copiaz-o în
+folderul de proiecte video. Pentru alt brand, pornește de la șablonul `STIL_BRAND.md`.
 
 ### 8. Verificare pe un clip real
 Pe un clip scurt (1-2 minute):
