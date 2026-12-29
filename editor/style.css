@@ -70,3 +70,5 @@ textarea{min-height:70px}
 #toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:#fff;color:#000;padding:10px 16px;border-radius:12px;font-size:14px;z-index:30;max-width:90vw;text-align:center}
 video.result{width:100%;max-height:40dvh;border-radius:12px;background:#000;margin-top:8px}
 [hidden]{display:none!important}
+.list .item input[type=text]{flex:1;min-width:0;padding:8px}
+.blk.scn{background:#7b5cff}

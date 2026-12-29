@@ -137,8 +137,11 @@ async function to16k(audio) {
 }
 
 // ---------- Subtitrări cu AI (Whisper, rulează în browser) ----------
-let asrPipe = null;
-export async function transcribe(audio, lang, onStatus) {
+let asrPipe = null, asrModel = '';
+export async function transcribe(audio, lang, onStatus, quality = 'fast') {
+  const model = quality === 'best' ? 'onnx-community/whisper-small' : 'onnx-community/whisper-base';
+  if (asrModel !== model) asrPipe = null;
+  asrModel = model;
   onStatus && onStatus('Descarc modelul de subtitrare (doar prima dată)…');
   if (!asrPipe) {
     const tf = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
@@ -151,9 +154,9 @@ export async function transcribe(audio, lang, onStatus) {
     let device = 'wasm';
     if (navigator.gpu) { try { if (await navigator.gpu.requestAdapter()) device = 'webgpu'; } catch (e) {} }
     try {
-      asrPipe = await tf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { ...opts, device, dtype: device === 'webgpu' ? { encoder_model: 'fp32', decoder_model_merged: 'q4' } : 'q8' });
+      asrPipe = await tf.pipeline('automatic-speech-recognition', model, { ...opts, device, dtype: device === 'webgpu' ? { encoder_model: 'fp32', decoder_model_merged: 'q4' } : 'q8' });
     } catch (e) {
-      asrPipe = await tf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { ...opts, device: 'wasm', dtype: 'q8' });
+      asrPipe = await tf.pipeline('automatic-speech-recognition', model, { ...opts, device: 'wasm', dtype: 'q8' });
     }
   }
   onStatus && onStatus('Ascult ce se spune și scriu subtitrările…');
@@ -171,14 +174,14 @@ export async function transcribe(audio, lang, onStatus) {
 }
 
 // Împarte o frază în grupuri scurte (2–4 cuvinte), cum se vede bine pe telefon
-function captionGroups(chunk) {
+function captionGroups(chunk, maxWords = 4) {
   const words = chunk.text.split(/\s+/).filter(Boolean);
   const groups = [];
   let cur = [];
   for (const w of words) {
     cur.push(w);
     const len = cur.join(' ').length;
-    if (cur.length >= 4 || len >= 16 || /[.,!?;:]$/.test(w)) { groups.push(cur.join(' ')); cur = []; }
+    if (cur.length >= maxWords || len >= maxWords * 5 || /[.,!?;:]$/.test(w)) { groups.push(cur.join(' ')); cur = []; }
   }
   if (cur.length) groups.push(cur.join(' '));
   const totalChars = groups.reduce((a, g) => a + g.length, 0) || 1;
@@ -194,12 +197,80 @@ function captionGroups(chunk) {
 
 // ---------- Regizorul ----------
 // items: [{media, analysis:{segments, ratio, transcript}}]
+// Dublele: aceeași frază spusă de mai multe ori (2, 3, 4 duble). Se compară fraza întreagă, nu doar
+// începutul. Implicit rămâne ULTIMA dublă; celelalte se scot cu tot ce e între ele, ca dublele să se lege fără pauză.
+const key = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+function overlap(a, b) {
+  const m = new Map();
+  b.forEach(w => m.set(w, (m.get(w) || 0) + 1));
+  let c = 0;
+  a.forEach(w => { const k = m.get(w); if (k) { c++; m.set(w, k - 1); } });
+  return c;
+}
+const FILLER = /^(a+|ă+|î+|m+|e+|hm+|mhm|deci|bun|gata|stai|stop)$/;
+export function findTakes(tr, mediaId) {
+  tr = tr || [];
+  const n = tr.length, next = new Array(n).fill(-1), prev = new Array(n).fill(-1);
+  for (let i = 0; i < n; i++) {
+    const A = key(tr[i].text);
+    if (A.length < 3) continue;
+    for (let j = i + 1; j < n; j++) {
+      if (tr[j].s - tr[i].e > 45) break;
+      if (prev[j] >= 0) continue;
+      const B = key(tr[j].text);
+      if (B.length < 3) continue;
+      const c = overlap(A, B);
+      const sameStart = A.slice(0, 3).join(' ') === B.slice(0, 3).join(' ');
+      const similar = c >= 3 && c / A.length >= 0.6 && c / B.length >= 0.35;
+      if (similar || sameStart) { next[i] = j; prev[j] = i; break; }
+    }
+  }
+  const groups = [];
+  for (let i = 0; i < n; i++) {
+    if (prev[i] >= 0 || next[i] < 0) continue;
+    const idx = [];
+    for (let k = i; k >= 0; k = next[k]) idx.push(k);
+    groups.push({ key: mediaId + ':' + Math.round(tr[i].s * 10), items: idx.map(k => ({ mediaId, s: tr[k].s, e: tr[k].e, text: tr[k].text, cutTo: tr[k + 1] ? tr[k + 1].s : tr[k].e })) });
+  }
+  return groups;
+}
+function takeRanges(tr, groups, choice = {}) {
+  const out = [];
+  for (const g of groups) {
+    const keep = choice[g.key] ?? g.items.length - 1;
+    g.keep = keep;
+    g.items.forEach((it, k) => {
+      if (k === keep) return;
+      // scoatem dubla și tot ce e după ea până la fraza următoare (respirații, „stai, o iau de la capăt”)
+      out.push([it.s, k < keep || k === g.items.length - 1 ? it.cutTo : it.e]);
+    });
+  }
+  for (const c of tr || []) if (key(c.text).every(w => FILLER.test(w))) out.push([c.s, c.e]);
+  return out;
+}
+function subtract(segs, ranges) {
+  let out = segs.map(s => [...s]);
+  for (const [a, b] of ranges) {
+    const next = [];
+    for (const [s, e] of out) {
+      if (b <= s || a >= e) { next.push([s, e]); continue; }
+      if (a > s + 0.15) next.push([s, a]);
+      if (b < e - 0.15) next.push([b, e]);
+    }
+    out = next;
+  }
+  return out;
+}
+
 export function direct({ items, music, musicBeats, options, timeline }) {
-  const pace = options.pace || 'normal';
-  const maxShot = { calm: 7, normal: 4.5, rapid: 3 }[pace];
+  const P = options.preset || null;
+  const pace = P ? P.pace : (options.pace || 'normal');
+  const maxShot = P ? P.maxShot : { calm: 7, normal: 4.5, rapid: 3 }[pace];
+  const maxWords = P ? P.caption.maxWords : 4;
+  const takes = [];
   const talking = items.filter(it => it.media.type === 'video' && it.analysis && it.analysis.ratio > 0.3 && it.analysis.segments.length);
   const visuals = items.filter(it => !talking.includes(it));
-  const clips = [], overlays = [], texts = [];
+  const clips = [], overlays = [], texts = [], words = [], sentences = [];
   let mode;
 
   if (talking.length) {
@@ -207,7 +278,10 @@ export function direct({ items, music, musicBeats, options, timeline }) {
     let zi = 0;
     for (const it of talking) {
       const segs = [];
-      for (const [s, e] of it.analysis.segments) {
+      const groups = findTakes(it.analysis.transcript, it.media.id);
+      const rr = takeRanges(it.analysis.transcript, groups, options.takeChoice);
+      takes.push(...groups);
+      for (const [s, e] of subtract(it.analysis.segments, rr)) {
         // planurile lungi se rup în două-trei cadre cu încadrare diferită
         const n = Math.max(1, Math.round((e - s) / maxShot));
         const step = (e - s) / n;
@@ -215,12 +289,17 @@ export function direct({ items, music, musicBeats, options, timeline }) {
       }
       segs.forEach(([s, e]) => {
         const close = zi % 2 === 1;
-        const push = (e - s) > 2.5 && zi % 3 === 0;
-        clips.push({
-          id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1,
-          zoom: close ? 1.18 : 1.0, zoomTo: push ? (close ? 1.24 : 1.07) : null,
-          fit: 'fill', transition: 'none', panY: close ? 0.06 : 0,
-        });
+        if (P) {
+          const [z0, z1] = P.zooms[zi % 2];
+          clips.push({ id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1, zoom: z0, zoomTo: z1, fit: 'fill', transition: 'none', panY: close ? 0.04 : 0 });
+        } else {
+          const push = (e - s) > 2.5 && zi % 3 === 0;
+          clips.push({
+            id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1,
+            zoom: close ? 1.18 : 1.0, zoomTo: push ? (close ? 1.24 : 1.07) : null,
+            fit: 'fill', transition: 'none', panY: close ? 0.06 : 0,
+          });
+        }
         zi++;
       });
     }
@@ -242,13 +321,17 @@ export function direct({ items, music, musicBeats, options, timeline }) {
       const tr = it.analysis.transcript;
       if (!tr) continue;
       for (const ch of tr) {
-        for (const g of captionGroups(ch)) {
+        const cs = timeline.map(it.media.id, ch.s, clips), ce = timeline.map(it.media.id, ch.e - 0.01, clips);
+        if (cs != null || ce != null) sentences.push({ text: ch.text, s: cs ?? ce, e: ce ?? cs });
+        for (const g of captionGroups(ch, maxWords)) {
           const a = timeline.map(it.media.id, g.s, clips);
           const b = timeline.map(it.media.id, g.e - 0.01, clips);
           const mid = timeline.map(it.media.id, (g.s + g.e) / 2, clips);
           if (a == null && b == null && mid == null) continue;
           const s = a ?? mid ?? b, e = b ?? mid ?? a;
           if (e - s < 0.15) continue;
+          const gw = g.text.split(/\s+/);
+          gw.forEach((w, k) => words.push({ w, t: s + (e - s) * k / gw.length }));
           texts.push({ id: uid(), text: g.text, start: s, end: e, style: 'caption', x: 0.5, y: 0.72, size: 1, color: '#ffffff', accent: '#ffd400' });
         }
       }
@@ -283,6 +366,54 @@ export function direct({ items, music, musicBeats, options, timeline }) {
   }
   if (hook) texts.push({ id: uid(), text: hook.toUpperCase(), start: 0, end: Math.min(3, Math.max(1.5, timeline(clips) * 0.3)), style: 'title', x: 0.5, y: 0.16, size: 1, color: '#ffffff', accent: '#ff3b5c' });
 
-  const musicCfg = music ? { mediaId: music.id, volume: mode === 'talking' ? 0.14 : 0.9, offset: 0 } : null;
-  return { mode, clips, overlays, texts, music: musicCfg, look: mode === 'talking' ? 'clar' : 'vivid' };
+  const musicCfg = music ? { mediaId: music.id, volume: P ? P.music : (mode === 'talking' ? 0.14 : 0.9), offset: 0 } : null;
+  sentences.sort((a, b) => a.s - b.s); words.sort((a, b) => a.t - b.t);
+  return { mode, clips, overlays, texts, words, sentences, takes, music: musicCfg, look: P ? P.look : (mode === 'talking' ? 'clar' : 'vivid') };
+}
+
+// ---------- Corecturi învățate ----------
+// Când corectezi un cuvânt în subtitrări, aplicația ține minte și îl repară singură data viitoare.
+const norm = w => w.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+export function getFixes() { try { return JSON.parse(localStorage.getItem('fixes') || '{}'); } catch (e) { return {}; } }
+export function setFixes(f) { localStorage.setItem('fixes', JSON.stringify(f)); }
+
+// Compară textul vechi cu cel corectat și reține ce s-a schimbat
+export function learnFix(oldText, newText) {
+  const a = oldText.trim().split(/\s+/).filter(Boolean), b = newText.trim().split(/\s+/).filter(Boolean);
+  const fixes = getFixes(), learned = [];
+  if (a.length === b.length) {
+    a.forEach((w, i) => {
+      const k = norm(w), v = norm(b[i]) ? b[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '') : '';
+      if (k && v && k !== norm(v)) { fixes[k] = v; learned.push([k, v]); }
+    });
+  } else if (a.length && b.length) {
+    // păstrează doar partea schimbată din mijloc
+    let i = 0, ja = a.length, jb = b.length;
+    while (i < ja && i < jb && norm(a[i]) === norm(b[i])) i++;
+    while (ja > i && jb > i && norm(a[ja - 1]) === norm(b[jb - 1])) { ja--; jb--; }
+    const k = a.slice(i, ja).map(norm).filter(Boolean).join(' ');
+    const v = b.slice(i, jb).join(' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    if (k && v && ja - i <= 4) { fixes[k] = v; learned.push([k, v]); }
+  }
+  if (learned.length) setFixes(fixes);
+  return learned;
+}
+
+const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function applyFixes(text, fixes = getFixes()) {
+  let out = text;
+  // întâi expresiile din mai multe cuvinte
+  for (const k of Object.keys(fixes).filter(k => k.includes(' ')).sort((x, y) => y.length - x.length)) {
+    const re = new RegExp('(^|[^\\p{L}\\p{N}])' + k.split(' ').map(escRe).join('[^\\p{L}\\p{N}]+') + '(?=$|[^\\p{L}\\p{N}])', 'giu');
+    out = out.replace(re, (m, pre) => pre + fixes[k]);
+  }
+  return out.split(/(\s+)/).map(tok => {
+    const k = norm(tok);
+    if (!k || !(k in fixes) || k.includes(' ')) return tok;
+    const m = tok.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u);
+    let v = fixes[k];
+    if (m[2][0] && m[2][0] === m[2][0].toUpperCase() && m[2][0] !== m[2][0].toLowerCase()) v = v[0].toUpperCase() + v.slice(1);
+    if (m[2] === m[2].toUpperCase() && m[2].length > 1) v = v.toUpperCase();
+    return m[1] + v + m[3];
+  }).join('');
 }
