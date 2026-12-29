@@ -1,4 +1,4 @@
-// Pilot crypto — semnale live, simulare x2/x5 și poarta spre bani reali.
+// Crypto AI — semnale live, simulare x2/x5 și poarta spre bani reali.
 // Toată logica de tranzacționare e în pilot.js (copie fidelă a pilotului bracket).
 'use strict';
 const { P } = Pilot;
@@ -47,17 +47,17 @@ const SOURCES = [
   {
     name: 'Pionex',
     url: (s, iv, n) => `https://api.pionex.com/api/v1/market/klines?symbol=${s}_USDT&interval=${PIONEX_IV[iv]}&limit=${n}`,
-    parse: j => j.data.klines.map(k => ({ time: +k.time, open: +k.open, high: +k.high, low: +k.low, close: +k.close })),
+    parse: j => j.data.klines.map(k => ({ time: +k.time, open: +k.open, high: +k.high, low: +k.low, close: +k.close, volume: +k.volume || 0 })),
   },
   {
     name: 'Binance',
     url: (s, iv, n) => `https://data-api.binance.vision/api/v3/klines?symbol=${s}USDT&interval=${iv}&limit=${n}`,
-    parse: j => j.map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4] })),
+    parse: j => j.map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] || 0 })),
   },
   {
     name: 'Binance',
     url: (s, iv, n) => `https://api.binance.com/api/v3/klines?symbol=${s}USDT&interval=${iv}&limit=${n}`,
-    parse: j => j.map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4] })),
+    parse: j => j.map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] || 0 })),
   },
 ];
 let sourceIdx = 0;
@@ -476,89 +476,99 @@ function renderProfil() {
 
 // ---------- grafic live (desenat de aplicație, din aceleași prețuri ca semnalele) ----------
 // TradingView rămâne dedesubt, ca grafic avansat opțional.
-let chartSym = 'BTC', chartIv = '1h', chartData = null, chartErr = null, chartPick = null, chartTimer = null;
+let chartSym = 'BTC', chartIv = '1h', chartErr = null, chartTimer = null;
 const TV_IV = { '15m': '15', '1h': '60', '4h': '240', '1d': 'D' };
 function renderChart() {
   $('#chartTabs').innerHTML = SYMBOLS.map(s => `<button data-chart="${s}" class="${s === chartSym ? 'on' : ''}">${s}</button>`).join('');
   $('#chartIv').innerHTML = [['15m', '15m'], ['1h', '1h'], ['4h', '4h'], ['1d', '1 zi']].map(([v, l]) => `<button data-iv="${v}" class="${v === chartIv ? 'on' : ''}">${l}</button>`).join('');
-  chartData = null; chartPick = null; drawChart(); loadChart();
+  if (lw && lw.key !== chartSym + chartIv) { lw.chart.remove(); lw = null; $('#liveChart').innerHTML = ''; } legend(); loadChart();
   if ($('#tvChart').childElementCount) showTv();
+}
+// Graficul folosește TradingView Lightweight Charts (biblioteca open-source a TradingView,
+// inclusă în aplicație): același aspect ca pe TradingView, cu prețurile pe care le folosesc semnalele.
+const LWC = window.LightweightCharts;
+const TVC = { up: '#26a69a', down: '#ef5350', ema: { 20: '#f7c548', 50: '#2962ff', 100: '#ab47bc', 200: '#ff6d00' } };
+let lw = null;
+const tzShift = t => Math.floor(t / 1000) - new Date(t).getTimezoneOffset() * 60;
+function rsiWilder(c, p = 14) {
+  const out = new Array(c.length).fill(null); if (c.length <= p) return out;
+  let g = 0, l = 0;
+  for (let i = 1; i <= p; i++) { const d = c[i] - c[i - 1]; d > 0 ? g += d : l -= d; }
+  g /= p; l /= p; out[p] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  for (let i = p + 1; i < c.length; i++) { const d = c[i] - c[i - 1]; g = (g * (p - 1) + Math.max(d, 0)) / p; l = (l * (p - 1) + Math.max(-d, 0)) / p; out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l); }
+  return out;
+}
+function emaFull(c, p) { const s = Pilot.emaSeries(c, p); return c.map((_, i) => i >= p - 1 ? s[i - (p - 1)] : null); }
+function buildChart() {
+  const box = $('#liveChart');
+  if (lw) { lw.chart.remove(); lw = null; }
+  box.innerHTML = '';
+  const chart = LWC.createChart(box, {
+    autoSize: true,
+    layout: { background: { type: 'solid', color: '#131722' }, textColor: '#b2b5be', fontSize: 11, panes: { separatorColor: '#2a2e39' }, attributionLogo: true },
+    grid: { vertLines: { color: '#1e222d' }, horzLines: { color: '#1e222d' } },
+    crosshair: { mode: LWC.CrosshairMode.Normal },
+    rightPriceScale: { borderColor: '#2a2e39' },
+    timeScale: { borderColor: '#2a2e39', timeVisible: chartIv !== '1d', secondsVisible: false, rightOffset: 4 },
+    localization: { locale: 'ro-RO' },
+  });
+  const candle = chart.addSeries(LWC.CandlestickSeries, { upColor: TVC.up, downColor: TVC.down, borderVisible: false, wickUpColor: TVC.up, wickDownColor: TVC.down });
+  const vol = chart.addSeries(LWC.HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: '', lastValueVisible: false, priceLineVisible: false });
+  vol.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+  const ema = {};
+  [20, 50, 100, 200].forEach(p => ema[p] = chart.addSeries(LWC.LineSeries, { color: TVC.ema[p], lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }));
+  const rsi = chart.addSeries(LWC.LineSeries, { color: '#7e57c2', lineWidth: 1, priceLineVisible: false }, 1);
+  [70, 30].forEach(v => rsi.createPriceLine({ price: v, color: '#787b86', lineStyle: LWC.LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false }));
+  const hist = chart.addSeries(LWC.HistogramSeries, { priceLineVisible: false, lastValueVisible: false }, 2);
+  const macd = chart.addSeries(LWC.LineSeries, { color: '#2962ff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false }, 2);
+  const signal = chart.addSeries(LWC.LineSeries, { color: '#ff6d00', lineWidth: 1, priceLineVisible: false, lastValueVisible: false }, 2);
+  const panes = chart.panes(); if (panes[1]) panes[1].setHeight(100); if (panes[2]) panes[2].setHeight(100);
+  lw = { chart, candle, vol, ema, rsi, macd, signal, hist, lines: [], key: chartSym + chartIv, data: null };
+  chart.subscribeCrosshairMove(prm => legend(prm && prm.time));
+}
+function legend(t) {
+  const info = $('#chartInfo'); if (!lw || !lw.data) { info.innerHTML = chartErr || 'Se încarcă prețurile…'; return; }
+  const d = lw.data, i = t == null ? d.k.length - 1 : d.t.indexOf(t);
+  if (i < 0) return;
+  const k = d.k[i], ch = (k.close / k.open - 1) * 100, cl = ch >= 0 ? 'pos' : 'neg';
+  const e = p => `<span style="color:${TVC.ema[p]}">EMA${p} ${fmt(d.ema[p][i])}</span>`;
+  info.innerHTML = `<b>${chartSym}/USDT · ${chartIv === '1d' ? '1 zi' : chartIv} · ${source || ''}</b><br>
+    D <span class="${cl}">${fmt(k.open)}</span> Max <span class="${cl}">${fmt(k.high)}</span> Min <span class="${cl}">${fmt(k.low)}</span> Î <span class="${cl}">${fmt(k.close)}</span> <span class="${cl}">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span><br>
+    ${e(20)} ${e(50)} ${e(100)} ${e(200)}<br>
+    <span style="color:#7e57c2">RSI 14: ${d.rsi[i] == null ? '–' : d.rsi[i].toFixed(1)}</span> · <span style="color:#2962ff">MACD ${d.macd[i] == null ? '–' : d.macd[i].toPrecision(3)}</span> <span style="color:#ff6d00">semnal ${d.sig[i] == null ? '–' : d.sig[i].toPrecision(3)}</span>`;
 }
 async function loadChart() {
   const sym = chartSym, iv = chartIv;
-  try {
-    const rows = await klines(sym, iv, 300);
-    if (sym !== chartSym || iv !== chartIv) return;
-    chartData = rows; chartErr = null;
-  } catch (e) { chartErr = 'Nu pot citi prețurile acum. Reîncerc în câteva secunde.'; }
-  drawChart();
+  let rows;
+  try { rows = await klines(sym, iv, 500); chartErr = null; }
+  catch (e) { chartErr = 'Nu pot citi prețurile acum. Reîncerc în câteva secunde.'; if (!lw || !lw.data) legend(); return; }
+  if (sym !== chartSym || iv !== chartIv || !LWC) return;
+  if (!lw || lw.key !== sym + iv) buildChart();
+  const last = rows[rows.length - 1].close, prec = last >= 1000 ? 1 : last >= 10 ? 2 : last >= 1 ? 3 : 5;
+  lw.candle.applyOptions({ priceFormat: { type: 'price', precision: prec, minMove: Math.pow(10, -prec) } });
+  const c = rows.map(k => k.close), T = rows.map(k => tzShift(k.time));
+  const ema = {}; [20, 50, 100, 200].forEach(p => ema[p] = emaFull(c, p));
+  const rsi = rsiWilder(c), e12 = emaFull(c, 12), e26 = emaFull(c, 26);
+  const macd = c.map((_, i) => e12[i] != null && e26[i] != null ? e12[i] - e26[i] : null);
+  const m0 = macd.findIndex(v => v != null), sigS = Pilot.emaSeries(macd.slice(m0), 9);
+  const sig = c.map((_, i) => i - m0 >= 8 ? sigS[i - m0 - 8] : null);
+  const first = !lw.data;
+  lw.data = { k: rows, t: T, ema, rsi, macd, sig };
+  const pts = arr => arr.map((v, i) => v == null ? { time: T[i] } : { time: T[i], value: v });
+  lw.candle.setData(rows.map((k, i) => ({ time: T[i], open: k.open, high: k.high, low: k.low, close: k.close })));
+  lw.vol.setData(rows.map((k, i) => ({ time: T[i], value: k.volume, color: k.close >= k.open ? 'rgba(38,166,154,.45)' : 'rgba(239,83,80,.45)' })));
+  [20, 50, 100, 200].forEach(p => lw.ema[p].setData(pts(ema[p])));
+  lw.rsi.setData(pts(rsi)); lw.macd.setData(pts(macd)); lw.signal.setData(pts(sig));
+  lw.hist.setData(macd.map((v, i) => v == null || sig[i] == null ? { time: T[i] } : { time: T[i], value: v - sig[i], color: v - sig[i] >= 0 ? '#26a69a' : '#ef5350' }));
+  lw.lines.forEach(l => lw.candle.removePriceLine(l)); lw.lines = [];
+  const pos = S.tracks.h1.positions[sym];
+  if (pos) [[pos.entry, '#b2b5be', 'intrare'], [pos.stop, '#ef5350', 'stop'], [pos.partial, '#26a69a', 'parțial 0.75R']].forEach(([v, col, title]) => { if (v) lw.lines.push(lw.candle.createPriceLine({ price: v, color: col, lineStyle: LWC.LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true, title })); });
+  if (first) lw.chart.timeScale().setVisibleLogicalRange({ from: rows.length - 90, to: rows.length + 3 });
+  legend();
 }
 function chartLoop() {
   clearInterval(chartTimer);
   chartTimer = setInterval(() => { if (tab === 'grafic' && !document.hidden) loadChart(); }, 5000);
-}
-function drawChart() {
-  const cv = $('#liveChart'), info = $('#chartInfo');
-  if (!cv) return;
-  const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
-  if (!W) return;
-  cv.width = W * dpr; cv.height = H * dpr;
-  const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
-  g.font = '12px system-ui, sans-serif';
-  if (!chartData) { g.fillStyle = '#8b95a7'; g.fillText(chartErr || 'Se încarcă prețurile…', 14, 24); info.innerHTML = ''; return; }
-  const all = chartData, closes = all.map(k => k.close);
-  const e50 = Pilot.emaSeries(closes, 50), e200 = Pilot.emaSeries(closes, 200);
-  const at = (ser, p, i) => { const j = i - (p - 1); return j >= 0 && j < ser.length ? ser[j] : null; };
-  const n = Math.min(all.length, Math.max(40, Math.floor(W / 7)));
-  const off = all.length - n, ks = all.slice(off);
-  const pos = S.tracks.h1.positions[chartSym];
-  const levels = pos ? [[pos.entry, '#cfd6e4', 'intrare'], [pos.stop, '#ff5c7a', 'stop'], [pos.partial, '#2ee59d', 'parțial']].filter(l => l[0]) : [];
-  let hi = Math.max(...ks.map(k => k.high)), lo = Math.min(...ks.map(k => k.low));
-  levels.forEach(l => { hi = Math.max(hi, l[0]); lo = Math.min(lo, l[0]); });
-  const pad = (hi - lo) * 0.06 || hi * 0.01; hi += pad; lo -= pad;
-  const R = 62, top = 8, bot = H - 22, cw = (W - R) / n;
-  const y = v => top + (hi - v) / (hi - lo) * (bot - top);
-  // grilă și prețuri
-  g.strokeStyle = 'rgba(255,255,255,.06)'; g.fillStyle = '#6f7a8e'; g.lineWidth = 1;
-  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, yy = Math.round(y(v)) + .5; g.beginPath(); g.moveTo(0, yy); g.lineTo(W - R, yy); g.stroke(); g.fillText(fmt(v), W - R + 6, yy + 4); }
-  // ore jos
-  const step = Math.max(1, Math.round(n / 4));
-  for (let i = 0; i < n; i += step) { const d = new Date(ks[i].time); const t = chartIv === '1d' || chartIv === '4h' ? d.toLocaleDateString('ro-RO', { day: '2-digit', month: '2-digit' }) : d.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' }); g.fillText(t, i * cw + 2, H - 6); }
-  // EMA
-  [[e50, 50, '#f5c451'], [e200, 200, '#7aa2ff']].forEach(([ser, p, col]) => {
-    g.strokeStyle = col; g.lineWidth = 1.4; g.beginPath(); let started = false;
-    ks.forEach((k, i) => { const v = at(ser, p, off + i); if (v == null) return; const xx = i * cw + cw / 2; started ? g.lineTo(xx, y(v)) : g.moveTo(xx, y(v)); started = true; });
-    g.stroke();
-  });
-  // lumânări
-  ks.forEach((k, i) => {
-    const up = k.close >= k.open, col = up ? '#2ee59d' : '#ff5c7a', xx = i * cw + cw / 2;
-    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(Math.round(xx) + .5, y(k.high)); g.lineTo(Math.round(xx) + .5, y(k.low)); g.stroke();
-    const bw = Math.max(1, cw * .62), y1 = y(Math.max(k.open, k.close)), y2 = y(Math.min(k.open, k.close));
-    g.fillRect(xx - bw / 2, y1, bw, Math.max(1, y2 - y1));
-  });
-  // nivelurile poziției deschise (simulare, pista 1h)
-  levels.forEach(([v, col, lab]) => { const yy = Math.round(y(v)) + .5; g.setLineDash([5, 4]); g.strokeStyle = col; g.beginPath(); g.moveTo(0, yy); g.lineTo(W - R, yy); g.stroke(); g.setLineDash([]); g.fillStyle = col; g.fillText(lab, 4, yy - 4); });
-  // prețul curent
-  const last = ks[ks.length - 1], ly = y(last.close), up = last.close >= last.open;
-  g.setLineDash([2, 3]); g.strokeStyle = up ? '#2ee59d' : '#ff5c7a'; g.beginPath(); g.moveTo(0, ly); g.lineTo(W - R, ly); g.stroke(); g.setLineDash([]);
-  g.fillStyle = up ? '#2ee59d' : '#ff5c7a'; g.fillRect(W - R + 1, ly - 9, R - 2, 18); g.fillStyle = '#04110b'; g.fillText(fmt(last.close), W - R + 5, ly + 4);
-  // lumânarea atinsă
-  const ki = chartPick == null ? ks.length - 1 : Math.min(ks.length - 1, Math.max(0, chartPick));
-  if (chartPick != null) { const xx = ki * cw + cw / 2; g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(xx, top); g.lineTo(xx, bot); g.stroke(); }
-  const k = ks[ki], ch = (k.close / k.open - 1) * 100, d = new Date(k.time);
-  const v50 = at(e50, 50, off + ki), v200 = at(e200, 200, off + ki);
-  info.innerHTML = `<b>${chartSym}/USDT · ${chartIv}</b> ${d.toLocaleString('ro-RO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}<br>
-    D ${fmt(k.open)} · Max ${fmt(k.high)} · Min ${fmt(k.low)} · Î ${fmt(k.close)} <span class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span><br>
-    <span style="color:#f5c451">EMA50 ${fmt(v50)}</span> · <span style="color:#7aa2ff">EMA200 ${fmt(v200)}</span> · <span class="mut">live, la 5 s · ${source || ''}</span>`;
-}
-function chartTouch(e) {
-  const cv = $('#liveChart'), r = cv.getBoundingClientRect(), t = e.touches ? e.touches[0] : e;
-  if (!chartData) return;
-  const n = Math.min(chartData.length, Math.max(40, Math.floor(r.width / 7))), cw = (r.width - 62) / n;
-  const i = Math.floor((t.clientX - r.left) / cw);
-  chartPick = i >= n - 1 || i < 0 ? null : i; drawChart();
 }
 function showTv() {
   embed('#tvChart', 'advanced-chart', {
@@ -611,9 +621,6 @@ document.addEventListener('click', async e => {
   if (b.dataset.act === 'tv') { b.hidden = true; showTv(); }
   if (b.dataset.act === 'reset' && confirm('Ștergi toate pozițiile și istoricul simulării?')) { S = defaults(); save(); refresh(); }
 });
-window.addEventListener('resize', () => { if (tab === 'grafic') drawChart(); });
-['touchstart', 'touchmove', 'mousemove'].forEach(ev => document.addEventListener(ev, e => { if (e.target.id === 'liveChart') chartTouch(e); }, { passive: true }));
-document.addEventListener('mouseleave', () => { chartPick = null; if (tab === 'grafic') drawChart(); });
 document.addEventListener('change', async e => {
   if (e.target.id === 'margin') { S.settings.margin = Math.max(10, +e.target.value || 100); save(); }
   if (e.target.id === 'autoSw') { S.settings.auto = e.target.checked; save(); }
@@ -632,7 +639,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-const APP_VERSION = '5';
+const APP_VERSION = '6';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

@@ -1,6 +1,6 @@
 {
-  "name": "Pilot crypto — semnale și simulare",
-  "short_name": "Pilot crypto",
+  "name": "Crypto AI — semnale și simulare",
+  "short_name": "Crypto AI",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
