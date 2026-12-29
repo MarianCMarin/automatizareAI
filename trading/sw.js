@@ -1,5 +1,5 @@
 // Ține interfața disponibilă și fără internet; prețurile vin mereu live.
-const CACHE = 'pilot-crypto-v1';
+const CACHE = 'pilot-crypto-v3';
 const FILES = ['./', 'index.html', 'style.css', 'js/pilot.js', 'js/app.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
