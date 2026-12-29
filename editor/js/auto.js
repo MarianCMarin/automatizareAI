@@ -211,8 +211,8 @@ const WFILL = /^(ă+|î+|mm+|hm+|mhm|aa+|ee+|ăă+|îî+|ah|eh|ăm|îm)$/;
 const COMMON = new Set(['cum', 'tot', 'mai', 'din', 'sau', 'are', 'care', 'cat', 'fie', 'bun', 'sunt', 'asa', 'ori', 'pot', 'vor', 'vin', 'sta', 'fac', 'dar', 'iar', 'noi', 'voi', 'lor', 'ale', 'cel', 'cea', 'unde', 'cand', 'pana', 'prin', 'mod', 'tip', 'om']);
 const REPEAT_OK = new Set(['foarte', 'incet', 'da', 'hai', 'mult', 'tare', 'repede', 'mereu']);
 export function wordCuts(tr) {
-  const ws = [];
-  (tr || []).forEach(c => (c.w || []).forEach(x => ws.push(x)));
+  const ws = [], sid = [];
+  (tr || []).forEach((c, ci) => (c.w || []).forEach(x => { ws.push(x); sid.push(ci); }));
   if (!ws.length) return [];
   ws.forEach(x => { x.cut = false; });
   const k = ws.map(x => key(x.w).join(' '));
@@ -235,6 +235,25 @@ export function wordCuts(tr) {
       if (n === 1 && REPEAT_OK.has(k[i])) continue;
       if (ws[i + n].s - ws[i + n - 1].e > 1.5) continue;
       cut(i, i + n); done = true;
+    }
+    if (done) continue;
+    // reluare din mijlocul frazei: „îți scrie factur… îți scrie facturile”, „ca să ai mai mult ca să ai mai mult timp”.
+    // Prima încercare (2-8 cuvinte, ultimul putând fi rupt) se scoate, rămâne reluarea.
+    for (let L = Math.min(8, Math.floor((ws.length - i) / 2)); L >= 2 && !done; L--) {
+      const j = i + L;
+      let ok = true;
+      for (let q = 0; q < L && ok; q++) {
+        const a = k[i + q], b = k[j + q];
+        if (!a || !b) ok = false;
+        else if (q < L - 1) ok = a === b;
+        else ok = a === b || (a.length >= 2 && b.length > a.length && b.startsWith(a));
+      }
+      if (!ok) continue;
+      // o frază întreagă spusă din nou e o dublă: o lasă pe seama dublelor (unde poți alege și altă dublă)
+      if (sid[i] !== sid[j] && (i === 0 || sid[i - 1] !== sid[i]) && sid[j - 1] === sid[i] && sid[j] !== sid[i]) continue;
+      if (L <= 2 && k.slice(i, j).every(w => REPEAT_OK.has(w))) continue;
+      if (ws[j].s - ws[j - 1].e > 2) continue;
+      cut(i, j); done = true;
     }
     if (done) continue;
     const nx = k[i + 1];
@@ -350,7 +369,19 @@ export function findTakes(tr, mediaId) {
     if (prev[i] >= 0 || next[i] < 0) continue;
     const idx = [];
     for (let k = i; k >= 0; k = next[k]) idx.push(k);
-    groups.push({ key: mediaId + ':' + Math.round(tr[i].s * 10), items: idx.map(k => ({ mediaId, s: tr[k].s, e: tr[k].e, text: tr[k].text, cutTo: tr[k + 1] ? tr[k + 1].s : tr[k].e })) });
+    // o dublă ruptă de o pauză în mai multe bucăți: bucățile dintre încercări care se regăsesc în încercarea
+    // următoare fac parte tot din dubla greșită și se taie cu ea, până la începutul reluării
+    const items = idx.map((k, m) => {
+      let cutTo = tr[k + 1] ? tr[k + 1].s : tr[k].e;
+      const nk = idx[m + 1];
+      if (nk != null && nk > k + 1 && tr[nk].s - tr[k].s <= 30) {
+        const NB = key(tr[nk].text).concat(...idx.slice(m + 2).map(z => key(tr[z].text)));
+        const mid = tr.slice(k + 1, nk);
+        if (mid.every(c => { const M = key(c.text); return M.length <= 2 || overlap(M, NB) / M.length >= 0.6; })) cutTo = tr[nk].s;
+      }
+      return { mediaId, s: tr[k].s, e: tr[k].e, text: tr[k].text, cutTo };
+    });
+    groups.push({ key: mediaId + ':' + Math.round(tr[i].s * 10), items });
   }
   return groups;
 }
