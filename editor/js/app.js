@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { PRESETS, planScenes, layoutAt, drawBigScene, drawSmallScenes, keywordIndex } from './styles.js';
+import { FORMATS, drawFormat } from './formats.js';
 import { decodeAudio, mono, envelope, detectSpeech, detectBeats, transcribe, direct, learnFix, applyFixes, getFixes, setFixes } from './auto.js';
 
 // ================= Bază =================
@@ -230,6 +231,14 @@ function applyLook() {
   } finally { ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; }
 }
 
+// la fiecare tăietură reală de montaj, o bandă coral diagonală mătură ecranul în 0,22 s (rețeta Dirijor)
+function cutSlice(t, ci) {
+  if (!ci || !ci.i || project.styleId !== 'dirijor' || !(project.scenes || []).length) return;
+  const k = (t - ci.s) / 0.22; if (k < 0 || k > 1) return;
+  const C = PRESETS.dirijor.colors, bw = W * 0.35, x = -bw * 1.5 + (W + bw * 3) * k;
+  ctx.save(); ctx.globalAlpha = 0.9 * Math.sin(Math.PI * k); ctx.fillStyle = C.strong;
+  ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + bw, 0); ctx.lineTo(x + bw - H * 0.35, H); ctx.lineTo(x - H * 0.35, H); ctx.closePath(); ctx.fill(); ctx.restore();
+}
 function transitionFx(t, ci) {
   const fx = { black: 0, white: 0, zoom: 1 };
   const D = 0.3;
@@ -274,7 +283,22 @@ function draw(t) {
     drawSource(src, sw, sh, R ? 'fill' : (c.fit || 'fill'), R ? Math.max(1, z) : z * fx.zoom, R ? 0 : (c.panX || 0), R ? (round ? 0.05 : 0.2) : (c.panY || 0), R);
   };
   const styled = project.styleId && PRESETS[project.styleId] && project.scenes && project.scenes.length;
-  const L = styled ? layoutAt(project.scenes, t) : null;
+  const fmt = styled && project.format && project.format !== 'clasic' ? project.format : null;
+  const getImg = id => { const m = media.get(id); return m && m.img; };
+  let L = styled ? layoutAt(project.scenes, t, project.styleId) : null;
+  if (fmt) {
+    // formatele studio / listă: scena desenată în jurul filmării; finalul rămâne pe tot ecranul
+    const hook = (project.scenes || []).find(s => s.type === 'hook');
+    if (!(L && L.scene.type === 'end')) {
+      drawFormat(ctx, W, H, t, project.styleId, fmt, { scenes: project.scenes, words: project.words || [], sentences: project.sentences || [], title: (hook && hook.text) || '', cta: (project.scenes.find(s => s.type === 'end') || {}).cta, getImg, drawMain: R => drawMain(R) });
+      drawSmallScenes(ctx, W, H, t, project.styleId, project.scenes.filter(s => s.type === 'progress'), totalDur(), null);
+      if (fx.white) fill('source-over', '#ffffff', fx.white);
+      if (fx.black) fill('source-over', '#000000', fx.black);
+      cutSlice(t, ci);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; textBoxes = [];
+      return;
+    }
+  }
   drawMain(null);
   for (const o of project.overlays) {
     const d = o.out - o.in;
@@ -291,15 +315,16 @@ function draw(t) {
     ctx.globalAlpha = 1;
   }
   applyLook();
-  if (L) drawBigScene(ctx, W, H, t, project.styleId, L, (x, y, w, h) => drawMain({ x, y, w, h }, L.scene.type === 'end'), id => { const m = media.get(id); return m && m.img; });
+  if (L) drawBigScene(ctx, W, H, t, project.styleId, L, (x, y, w, h) => drawMain({ x, y, w, h }, L.scene.type === 'end'), getImg);
   if (styled) drawSmallScenes(ctx, W, H, t, project.styleId, project.scenes, totalDur(), L);
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   if (fx.white) fill('source-over', '#ffffff', fx.white);
+  cutSlice(t, ci);
   textBoxes = [];
   for (const tx of project.texts) {
     if (t < tx.start || t >= tx.end) continue;
-    if (L && (L.scene.type === 'end' || L.scene.type === 'kw') && tx.style === 'caption') continue;
-    drawText(tx, t, L && L.mode !== 'kw' ? 0.88 : null, L && L.mode === 'full');
+    if (L && (L.scene.type === 'end' || L.scene.type === 'kw' || L.nocap) && tx.style === 'caption') continue;
+    drawText(tx, t, L && L.mode !== 'kw' && L.mode !== 'phone' ? 0.88 : null, L && L.mode === 'full' && !L.dark);
   }
   if (fx.black) fill('source-over', '#000000', fx.black);
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
@@ -656,7 +681,7 @@ function renderTimeline() {
     s += d;
   });
   $('#trMain').innerHTML = html;
-  const SC = { hook: 'Cârlig', steps: 'Pași', fact: 'Cifră', concept: 'Obiect', kw: 'Cuvânt', end: 'Final', card: 'Idee', photo: 'Foto' };
+  const SC = { hook: 'Cârlig', steps: 'Pași', fact: 'Cifră', concept: 'Obiect', kw: 'Cuvânt', end: 'Final', card: 'Idee', photo: 'Foto', phone: 'Telefon' };
   $('#trOver').innerHTML = (project.scenes || []).filter(s => SC[s.type]).map(s => `<div class="blk scn${selected && selected.id === s.id ? ' sel' : ''}" data-k="scene" data-id="${s.id}" style="left:${X(s.start)}px;width:${Math.max(4, (s.end - s.start) * pps)}px">${SC[s.type]}${s.label ? ': ' + esc(s.label) : ''}</div>`).join('') + project.overlays.map(o => `<div class="blk${selected && selected.id === o.id ? ' sel' : ''}" data-k="over" data-id="${o.id}" style="left:${X(o.start)}px;width:${Math.max(4, (o.out - o.in) * pps)}px">▣ ${esc(media.get(o.mediaId)?.name || '')}</div>`).join('');
   $('#trText').innerHTML = project.texts.map(t => `<div class="blk${selected && selected.id === t.id ? ' sel' : ''}" data-k="text" data-id="${t.id}" style="left:${X(t.start)}px;width:${Math.max(4, (t.end - t.start) * pps)}px">${esc(t.text)}</div>`).join('');
   const mm = project.music && media.get(project.music.mediaId);
@@ -753,6 +778,8 @@ function openTool(tool, refresh) {
       <p class="hint">Îmi dai videourile, iar eu fac montajul: tai pauzele și bâlbele, schimb cadrele ca să aibă ritm, pun subtitrări, titlu, imagini peste vorbitor și muzică.</p>
       <div class="lbl">Stilul (regulile stabilite)</div>${chips('style', [['dirijor', 'Dirijor (rețeta de bază)'], ['reset', 'RESET · Raluca'], ['liber', 'Liber']], o.style)}
       ${PRESETS[o.style] ? `<p class="hint">${o.style === 'reset' ? 'Calm, editorial: tăietură la 4-6 s, punch-in ușor, subtitrare pe mijloc (Champagne + cuvânt-cheie pe Burgundy), cârlig sus în primele 3 s, pașii 1-2-3 pe ecran plin când îi spune, cifrele pe ecran împărțit, obiectul numit pe ecran plin, capitole pe monolog, final Burgundy cu o singură acțiune, muzică la 0,35.' : 'Rețeta de bază: tai pauzele și leg frazele fără gol; la duble păstrez ultima (o poți alege pe alta); apropieri alternate de cameră la fiecare tăietură; subtitrare cuvânt cu cuvânt, cu cuvântul rostit în coral și cuvântul-cheie pe petrol; cârlig sus în primele 3 s; pașii 1-2-3 pe ecran când îi spui; cifrele pe ecran împărțit; lucrul numit pe ecran plin; cuvântul uriaș când nu s-a întâmplat nimic de 4-5 s; final cu o singură acțiune.'}</p>
+      <div class="lbl">Cum arată ecranul</div>${chips('format', Object.entries(FORMATS), o.format)}
+      <p class="hint">${{ clasic: 'Tu pe tot ecranul; imaginile și cartonașele apar peste tine sau sus, pe rând.', studio: 'Sus, pe fundal închis: titlul fix și ilustrația ideii pe care o spui (cartonaș, fotografie, cifră, pași); când nu e nicio idee, o casetă în care se scrie fraza ta. Jos ești tu. Între ele, cuvântul pe care îl rostești.', panou: 'Fundal deschis cu grilă. Sus, fraza ta apare cuvânt cu cuvânt, cu cuvântul rostit în chenar. La mijloc, un panou alb pentru fiecare idee: numărul ideii, numele mare, bifele ideilor trecute și ilustrația sau fraza scrisă în timp ce o spui. Jos ești tu, în cadru, cu eticheta „IDEEA 2”.', lista: 'Fundal deschis cu titlul sus; tu într-un cadru rotunjit în dreapta; în stânga ideile numerotate 01, 02, 03 care se aprind pe rând; cuvântul rostit pe video; îndemnul jos, într-o capsulă.' }[o.format || 'clasic']}</p>
       <div class="lbl">Îndemnul de final</div><input type="text" data-i="cta" value="${esc(o.cta || '')}" placeholder="${esc(PRESETS[o.style].cta)}">` : `<div class="lbl">Ritm</div>${chips('pace', [['calm', 'Calm'], ['normal', 'Normal'], ['rapid', 'Rapid']], o.pace)}`}
       <label class="toggle">Subtitrări automate (AI) <input type="checkbox" data-i="captions" ${o.captions ? 'checked' : ''}></label>
       <div class="lbl">Limba</div>${chips('lang', [['ro', 'Română'], ['en', 'English']], o.lang)}
@@ -772,6 +799,7 @@ function openTool(tool, refresh) {
     A.scenes = () => openTool('scenes');
     A.subs = () => openTool('subs');
     A.style = v => { setAutoOpts({ style: v }); refreshSheet(); };
+    A.format = v => { setAutoOpts({ format: v }); if ((project.scenes || []).length) { project.format = v; save(); draw(cur); } refreshSheet(); };
     A['in:cta'] = v => setAutoOpts({ cta: v });
     A.lang = v => { setAutoOpts({ lang: v }); refreshSheet(); };
     A.quality = v => { setAutoOpts({ quality: v }); refreshSheet(); };
@@ -900,7 +928,7 @@ function openTool(tool, refresh) {
     return;
   }
   if (tool === 'scenes') {
-    const NAMES = { card: 'Cartonașul cu ideea', photo: 'Fotografie reală (jumătate de ecran)', kw: 'Cuvântul uriaș', hook: 'Cârligul (primele secunde)', steps: 'Pașii pe ecran plin', fact: 'Cifra (ecran împărțit)', concept: 'Obiectul pe ecran plin', end: 'Finalul', chapters: 'Capitolele', metaphor: 'Metafora (iconița care ține tot clipul)', progress: 'Bara de progres' };
+    const NAMES = { card: 'Cartonașul cu ideea', photo: 'Fotografie reală (jumătate de ecran)', kw: 'Cuvântul uriaș', hook: 'Cârligul (primele secunde)', steps: 'Pașii pe ecran plin', fact: 'Cifra (ecran împărțit)', concept: 'Obiectul pe ecran plin', end: 'Finalul', chapters: 'Capitolele', metaphor: 'Metafora (iconița care ține tot clipul)', progress: 'Bara de progres', phone: 'Filmarea intră în telefon' };
     const sc = (project.scenes || []).slice().sort((a, b) => a.start - b.start);
     const field = s => s.type === 'hook' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="text" value="${esc(s.text)}">`
       : s.type === 'end' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="cta" value="${esc(s.cta)}">`
@@ -1048,7 +1076,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 29.12.2026 · v7 (imagini pe idei: cartonașe și fotografii reale).</p>
+      <p class="hint">Versiunea aplicației: 29.12.2026 · v8 (formatele Studio, Panou și Listă; monede 1-2-3, telefon, schemă luminoasă; din montajele de pe laptop: banda coral la tăieturi, cifrele care se numără, altă lume la fiecare idee).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1073,7 +1101,7 @@ function openTool(tool, refresh) {
 }
 
 // ================= Auto =================
-const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '' };
+const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'clasic' };
 function autoOpts() { try { const st = JSON.parse(localStorage.getItem('autoOpts') || '{}'); if (!st.q2) { st.q2 = 1; st.quality = 'best'; localStorage.setItem('autoOpts', JSON.stringify(st)); } return { ...AUTO_DEF, ...st }; } catch (e) { return { ...AUTO_DEF }; } }
 function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
 
@@ -1137,6 +1165,7 @@ async function runAuto(ids, extra = {}) {
       project.styleId = preset ? o.style : null;
       project.autoIds = ids;
       project.takeGroups = (r.takes || []).map(g => ({ key: g.key, keep: g.keep, items: g.items.map(i => ({ mediaId: i.mediaId, s: i.s, e: i.e, text: i.text })) }));
+      project.words = r.words; project.sentences = r.sentences; project.format = preset ? (o.format || 'clasic') : 'clasic';
       project.scenes = preset ? planScenes(o.style, totalDur(r.clips), r.words, r.sentences, { title: o.title, cta: o.cta, myWords: getMyWords() }) : [];
       if (r.music) project.music = r.music;
       project.look = r.look; project.fadeOut = !preset; project.fadeIn = false;
