@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header id="top">
@@ -30,7 +30,11 @@
   <section id="grafic" hidden>
     <div id="chartTabs" class="chips"></div>
     <div id="chartIv" class="seg"></div>
-    <div id="tvChart" class="tv"></div>
+    <canvas id="liveChart"></canvas>
+    <div id="chartInfo" class="chartinfo"></div>
+    <p class="note">Lumânări live din aceleași prețuri ca semnalele. <span style="color:#f5c451">EMA50</span> și <span style="color:#7aa2ff">EMA200</span> (trendul pilotului). Liniile punctate: intrarea, stopul și parțialul poziției deschise pe 1h. Atinge graficul ca să vezi o lumânare.</p>
+    <button class="btn ghost" data-act="tv">Grafic avansat TradingView</button>
+    <div id="tvChart" class="tv" hidden></div>
     <h3>Părerea TradingView</h3>
     <p class="note">Rezumatul indicatorilor TradingView. Informativ: nu e testat în proiectul tău și nu deschide poziții.</p>
     <div id="tvTech"></div>
@@ -45,7 +49,7 @@
   <button data-tab="auto"><svg viewBox="0 0 24 24"><path d="M4 15l4-4 4 3 7-7"/><circle cx="19" cy="7" r="2"/><path d="M4 20h16"/></svg>Auto-trade</button>
   <button data-tab="profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profil</button>
 </nav>
-<script src="js/pilot.js?v=4"></script>
-<script src="js/app.js?v=4"></script>
+<script src="js/pilot.js?v=5"></script>
+<script src="js/app.js?v=5"></script>
 </body>
 </html>
