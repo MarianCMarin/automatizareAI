@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { PRESETS, planScenes, layoutAt, drawBigScene, drawSmallScenes, keywordIndex } from './styles.js';
-import { FORMATS, drawFormat } from './formats.js';
+import { FORMATS, drawFormat, drawFilm } from './formats.js';
 import { decodeAudio, mono, envelope, detectSpeech, detectBeats, transcribe, direct, learnFix, applyFixes, getFixes, setFixes } from './auto.js';
 
 // ================= Bază =================
@@ -286,7 +286,26 @@ function draw(t) {
   const fmt = styled && project.format && project.format !== 'clasic' ? project.format : null;
   const getImg = id => { const m = media.get(id); return m && m.img; };
   let L = styled ? layoutAt(project.scenes, t, project.styleId) : null;
-  if (fmt) {
+  let film = null;
+  if (fmt === 'film' && !(L && (L.scene.type === 'end' || L.mode === 'phone' || L.dark))) {
+    // regia de pe laptop: tu plin / cartonaș sus / tu ieșit din cadru, schimbate la 2-3 s; subtitrările rămân
+    const hook = (project.scenes || []).find(s => s.type === 'hook');
+    film = drawFilm(ctx, W, H, t, project.styleId, { scenes: project.scenes, words: project.words || [], title: (hook && hook.text) || '', getImg, drawFull: () => drawMain(null) });
+    drawSmallScenes(ctx, W, H, t, project.styleId, project.scenes.filter(s => s.type === 'progress'), totalDur(), null);
+    if (fx.white) fill('source-over', '#ffffff', fx.white);
+    cutSlice(t, ci);
+    textBoxes = [];
+    for (const tx of project.texts) {
+      if (t < tx.start || t >= tx.end) continue;
+      if (tx.style === 'caption' && (film.nocap || (film.title && t < 2.2))) continue;
+      if (tx.style === 'title' && t < 2.3) continue;
+      drawText(tx, t, tx.style === 'caption' ? film.capY : null, false);
+    }
+    if (fx.black) fill('source-over', '#000000', fx.black);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    return;
+  }
+  if (fmt && fmt !== 'film') {
     // formatele studio / listă: scena desenată în jurul filmării; finalul rămâne pe tot ecranul
     const hook = (project.scenes || []).find(s => s.type === 'hook');
     if (!(L && L.scene.type === 'end')) {
@@ -299,6 +318,7 @@ function draw(t) {
       return;
     }
   }
+  if (fmt === 'film' && L && L.scene.type !== 'end' && !L.dark && L.mode !== 'phone') L = null;
   drawMain(null);
   for (const o of project.overlays) {
     const d = o.out - o.in;
@@ -325,6 +345,8 @@ function draw(t) {
     if (t < tx.start || t >= tx.end) continue;
     if (L && (L.scene.type === 'end' || L.scene.type === 'kw' || L.nocap) && tx.style === 'caption') continue;
     if (styled && tx.style === 'caption' && project.scenes.some(q => q.type === 'quote' && t >= q.start && t < q.end)) continue;
+    // nu și titlul sus, și aceleași cuvinte la mijloc: cât stă titlul de deschidere, subtitrarea așteaptă
+    if (styled && tx.style === 'caption' && project.scenes.some(q => q.type === 'hook' && t >= q.start && t < q.end)) continue;
     drawText(tx, t, L && L.mode !== 'kw' && L.mode !== 'phone' ? 0.88 : null, L && L.mode === 'full' && !L.dark);
   }
   if (fx.black) fill('source-over', '#000000', fx.black);
@@ -780,7 +802,7 @@ function openTool(tool, refresh) {
       <div class="lbl">Stilul (regulile stabilite)</div>${chips('style', [['dirijor', 'Dirijor (rețeta de bază)'], ['reset', 'RESET · Raluca'], ['liber', 'Liber']], o.style)}
       ${PRESETS[o.style] ? `<p class="hint">${o.style === 'reset' ? 'Calm, editorial: tăietură la 4-6 s, punch-in ușor, subtitrare pe mijloc (Champagne + cuvânt-cheie pe Burgundy), cârlig sus în primele 3 s, pașii 1-2-3 pe ecran plin când îi spune, cifrele pe ecran împărțit, obiectul numit pe ecran plin, capitole pe monolog, final Burgundy cu o singură acțiune, muzică la 0,35.' : 'Rețeta de bază: tai pauzele și leg frazele fără gol; la duble păstrez ultima (o poți alege pe alta); apropieri alternate de cameră la fiecare tăietură; subtitrare cuvânt cu cuvânt, cu cuvântul rostit în coral și cuvântul-cheie pe petrol; cârlig sus în primele 3 s; pașii 1-2-3 pe ecran când îi spui; cifrele pe ecran împărțit; lucrul numit pe ecran plin; cuvântul uriaș când nu s-a întâmplat nimic de 4-5 s; final cu o singură acțiune.'}</p>
       <div class="lbl">Cum arată ecranul</div>${chips('format', Object.entries(FORMATS), o.format)}
-      <p class="hint">${{ clasic: 'Tu pe tot ecranul; imaginile și cartonașele apar peste tine sau sus, pe rând.', studio: 'Sus, pe fundal închis: titlul fix și ilustrația ideii pe care o spui (cartonaș, fotografie, cifră, pași); când nu e nicio idee, o casetă în care se scrie fraza ta. Jos ești tu. Între ele, cuvântul pe care îl rostești.', panou: 'Fundal deschis cu grilă. Sus, fraza ta apare cuvânt cu cuvânt, cu cuvântul rostit în chenar. La mijloc, un panou alb pentru fiecare idee: numărul ideii, numele mare, bifele ideilor trecute și ilustrația sau fraza scrisă în timp ce o spui. Jos ești tu, în cadru, cu eticheta „IDEEA 2”.', lista: 'Fundal deschis cu titlul sus; tu într-un cadru rotunjit în dreapta; în stânga ideile numerotate 01, 02, 03 care se aprind pe rând; cuvântul rostit pe video; îndemnul jos, într-o capsulă.' }[o.format || 'clasic']}</p>
+      <p class="hint">${{ film: 'Regia montajelor tale de pe laptop: ecranul trece la 2-3 secunde prin trei stări, niciodată aceeași de două ori la rând. Ești tu pe tot ecranul, cu o apropiere lentă; de sus coboară cartonașul ideii, cu o linie coral și cuvântul mare; sau ieși din cadru în jos și ecranul e al ideii, pe fundal petrol. La început, titlul cu ultimul cuvânt într-un bloc.', clasic: 'Tu pe tot ecranul; imaginile și cartonașele apar peste tine sau sus, pe rând.', studio: 'Sus, pe fundal închis: titlul fix și ilustrația ideii pe care o spui (cartonaș, fotografie, cifră, pași); când nu e nicio idee, o casetă în care se scrie fraza ta. Jos ești tu. Între ele, cuvântul pe care îl rostești.', panou: 'Fundal deschis cu grilă. Sus, fraza ta apare cuvânt cu cuvânt, cu cuvântul rostit în chenar. La mijloc, un panou alb pentru fiecare idee: numărul ideii, numele mare, bifele ideilor trecute și ilustrația sau fraza scrisă în timp ce o spui. Jos ești tu, în cadru, cu eticheta „IDEEA 2”.', lista: 'Fundal deschis cu titlul sus; tu într-un cadru rotunjit în dreapta; în stânga ideile numerotate 01, 02, 03 care se aprind pe rând; cuvântul rostit pe video; îndemnul jos, într-o capsulă.' }[o.format || 'clasic']}</p>
       <div class="lbl">Îndemnul de final</div><input type="text" data-i="cta" value="${esc(o.cta || '')}" placeholder="${esc(PRESETS[o.style].cta)}">` : `<div class="lbl">Ritm</div>${chips('pace', [['calm', 'Calm'], ['normal', 'Normal'], ['rapid', 'Rapid']], o.pace)}`}
       <label class="toggle">Subtitrări automate (AI) <input type="checkbox" data-i="captions" ${o.captions ? 'checked' : ''}></label>
       <div class="lbl">Limba</div>${chips('lang', [['ro', 'Română'], ['en', 'English']], o.lang)}
@@ -1077,7 +1099,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v9 (taie și bâlbele nescrise dintre cuvinte, imaginile se schimbă la cel mult 3 s, cuvintele englezești rămân în engleză).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v10 (regia de pe laptop: tu plin, cartonaș sus, tu ieșit din cadru, schimbate la 2-3 s; fundal mereu petrol).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1102,7 +1124,7 @@ function openTool(tool, refresh) {
 }
 
 // ================= Auto =================
-const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'clasic' };
+const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'film' };
 function autoOpts() { try { const st = JSON.parse(localStorage.getItem('autoOpts') || '{}'); if (!st.q2) { st.q2 = 1; st.quality = 'best'; localStorage.setItem('autoOpts', JSON.stringify(st)); } return { ...AUTO_DEF, ...st }; } catch (e) { return { ...AUTO_DEF }; } }
 function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
 
@@ -1166,7 +1188,7 @@ async function runAuto(ids, extra = {}) {
       project.styleId = preset ? o.style : null;
       project.autoIds = ids;
       project.takeGroups = (r.takes || []).map(g => ({ key: g.key, keep: g.keep, items: g.items.map(i => ({ mediaId: i.mediaId, s: i.s, e: i.e, text: i.text })) }));
-      project.words = r.words; project.sentences = r.sentences; project.format = preset ? (o.format || 'clasic') : 'clasic';
+      project.words = r.words; project.sentences = r.sentences; project.format = preset ? (o.format || 'film') : 'clasic';
       project.scenes = preset ? planScenes(o.style, totalDur(r.clips), r.words, r.sentences, { title: o.title, cta: o.cta, myWords: getMyWords() }) : [];
       if (r.music) project.music = r.music;
       project.look = r.look; project.fadeOut = !preset; project.fadeIn = false;

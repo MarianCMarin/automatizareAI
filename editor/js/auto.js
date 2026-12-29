@@ -182,11 +182,12 @@ async function transcribeWith(model, mode, audio, lang, onStatus) {
   if (mode === 'word') {
     const ws = (out.chunks || []).map(c => ({ w: (c.text || '').trim(), s: c.timestamp[0], e: c.timestamp[1] ?? c.timestamp[0] + 0.3 }))
       .filter(x => x.w && !/^\[.*\]$/.test(x.w) && x.s != null);
-    if (!ws.length) throw new Error('fără cuvinte');
-    return wordsToSentences(ws);
+    const clean = dropHalu(ws);
+    if (!clean.length) throw new Error('fără cuvinte');
+    return wordsToSentences(clean);
   }
   const chunks = (out.chunks || []).map(c => ({ text: (c.text || '').trim(), s: c.timestamp[0], e: c.timestamp[1] ?? (c.timestamp[0] + 3) }))
-    .filter(c => c.text && !/^\[.*\]$/.test(c.text));
+    .filter(c => c.text && !/^\[.*\]$/.test(c.text) && !HALU.some(h => deacc(c.text).toLowerCase().replace(/[^a-z0-9 ]/g, '').includes(h)));
   return chunks;
 }
 
@@ -596,4 +597,18 @@ export function applyFixes(text, fixes = getFixes()) {
     if (m[2] === m[2].toUpperCase() && m[2].length > 1) v = v.toUpperCase();
     return m[1] + v + m[3];
   }).join('');
+}
+
+// Frazele pe care Whisper le inventează în liniște (aceeași listă ca pe laptop): se scot, nu ajung în subtitrări.
+const HALU = ['multumim pentru vizionare', 'multumesc pentru vizionare', 'subtitrarea realizata de', 'subtitrare realizata de', 'comunitatea amaraorg', 'amaraorg', 'amara org', 'nu uitati sa va abonati'];
+export function dropHalu(ws) {
+  const n = ws.map(w => deacc(w.w).toLowerCase().replace(/[^a-z0-9 -]/g, ''));
+  const kill = new Set();
+  for (let i = 0; i < ws.length; i++) {
+    for (const h of HALU) {
+      const k = h.split(' ').length;
+      if (n.slice(i, i + k).join(' ').replace(/-/g, ' ') === h.replace(/-/g, ' ')) for (let j = i; j < i + k; j++) kill.add(j);
+    }
+  }
+  return ws.filter((_, i) => !kill.has(i));
 }
