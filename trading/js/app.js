@@ -42,7 +42,7 @@ let source = null, lastUpdate = null, lastError = null;
 
 // ---------- date de piață ----------
 // Prima sursă e Pionex (aceeași ca pilotul); dacă browserul nu o poate citi, folosim datele publice Binance.
-const PIONEX_IV = { '1h': '60M', '15m': '15M', '5m': '5M', '1m': '1M' };
+const PIONEX_IV = { '1d': '1D', '4h': '4H', '1h': '60M', '15m': '15M', '5m': '5M', '1m': '1M' };
 const SOURCES = [
   {
     name: 'Pionex',
@@ -470,37 +470,129 @@ function renderProfil() {
       <button class="btn ghost" data-act="export">Exportă istoricul (CSV)</button>
       <button class="btn ghost danger" data-act="reset">Șterge simularea</button>
     </div>
-    <div class="note"><b>Reguli:</b> ${P.RULES_VERSION}. Levier maxim x5: la x5, o mișcare de ~20% împotrivă lichidează, la x2 ~50%. Comision 0.05% pe parte, inclus. Monede: ${CORE.join(', ')}, plus ${NEW.join(', ')} (noi, în backtest). Simulare pornită ${time(S.startedAt)}.</div>
+    <div class="note"><b>Reguli:</b> ${P.RULES_VERSION}. Levier maxim x5: la x5, o mișcare de ~20% împotrivă lichidează, la x2 ~50%. Comision 0.05% pe parte, inclus. Monede: ${CORE.join(', ')}, plus ${NEW.join(', ')} (noi, în backtest). Simulare pornită ${time(S.startedAt)}. Versiunea aplicației: ${APP_VERSION}.</div>
     <div class="note"><b>Banii stau în Pionex.</b> Depunerea o faci în aplicația Pionex. Ordinele directe din aplicația asta cer un server privat care ține cheia API (niciodată pe telefon sau pe GitHub) și funcții de futures pe care clientul tău Pionex încă nu le are. Le construim când pragul e atins.</div>`;
 }
 
-// ---------- grafic TradingView ----------
-let chartSym = 'BTC', chartIv = '60';
+// ---------- grafic live (desenat de aplicație, din aceleași prețuri ca semnalele) ----------
+// TradingView rămâne dedesubt, ca grafic avansat opțional.
+let chartSym = 'BTC', chartIv = '1h', chartData = null, chartErr = null, chartPick = null, chartTimer = null;
+const TV_IV = { '15m': '15', '1h': '60', '4h': '240', '1d': 'D' };
 function renderChart() {
   $('#chartTabs').innerHTML = SYMBOLS.map(s => `<button data-chart="${s}" class="${s === chartSym ? 'on' : ''}">${s}</button>`).join('');
-  $('#chartIv').innerHTML = [['60', '1h'], ['240', '4h'], ['D', '1D']].map(([v, l]) => `<button data-iv="${v}" class="${v === chartIv ? 'on' : ''}">${l}</button>`).join('');
+  $('#chartIv').innerHTML = [['15m', '15m'], ['1h', '1h'], ['4h', '4h'], ['1d', '1 zi']].map(([v, l]) => `<button data-iv="${v}" class="${v === chartIv ? 'on' : ''}">${l}</button>`).join('');
+  chartData = null; chartPick = null; drawChart(); loadChart();
+  if ($('#tvChart').childElementCount) showTv();
+}
+async function loadChart() {
+  const sym = chartSym, iv = chartIv;
+  try {
+    const rows = await klines(sym, iv, 300);
+    if (sym !== chartSym || iv !== chartIv) return;
+    chartData = rows; chartErr = null;
+  } catch (e) { chartErr = 'Nu pot citi prețurile acum. Reîncerc în câteva secunde.'; }
+  drawChart();
+}
+function chartLoop() {
+  clearInterval(chartTimer);
+  chartTimer = setInterval(() => { if (tab === 'grafic' && !document.hidden) loadChart(); }, 5000);
+}
+function drawChart() {
+  const cv = $('#liveChart'), info = $('#chartInfo');
+  if (!cv) return;
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  g.font = '12px system-ui, sans-serif';
+  if (!chartData) { g.fillStyle = '#8b95a7'; g.fillText(chartErr || 'Se încarcă prețurile…', 14, 24); info.innerHTML = ''; return; }
+  const all = chartData, closes = all.map(k => k.close);
+  const e50 = Pilot.emaSeries(closes, 50), e200 = Pilot.emaSeries(closes, 200);
+  const at = (ser, p, i) => { const j = i - (p - 1); return j >= 0 && j < ser.length ? ser[j] : null; };
+  const n = Math.min(all.length, Math.max(40, Math.floor(W / 7)));
+  const off = all.length - n, ks = all.slice(off);
+  const pos = S.tracks.h1.positions[chartSym];
+  const levels = pos ? [[pos.entry, '#cfd6e4', 'intrare'], [pos.stop, '#ff5c7a', 'stop'], [pos.partial, '#2ee59d', 'parțial']].filter(l => l[0]) : [];
+  let hi = Math.max(...ks.map(k => k.high)), lo = Math.min(...ks.map(k => k.low));
+  levels.forEach(l => { hi = Math.max(hi, l[0]); lo = Math.min(lo, l[0]); });
+  const pad = (hi - lo) * 0.06 || hi * 0.01; hi += pad; lo -= pad;
+  const R = 62, top = 8, bot = H - 22, cw = (W - R) / n;
+  const y = v => top + (hi - v) / (hi - lo) * (bot - top);
+  // grilă și prețuri
+  g.strokeStyle = 'rgba(255,255,255,.06)'; g.fillStyle = '#6f7a8e'; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, yy = Math.round(y(v)) + .5; g.beginPath(); g.moveTo(0, yy); g.lineTo(W - R, yy); g.stroke(); g.fillText(fmt(v), W - R + 6, yy + 4); }
+  // ore jos
+  const step = Math.max(1, Math.round(n / 4));
+  for (let i = 0; i < n; i += step) { const d = new Date(ks[i].time); const t = chartIv === '1d' || chartIv === '4h' ? d.toLocaleDateString('ro-RO', { day: '2-digit', month: '2-digit' }) : d.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' }); g.fillText(t, i * cw + 2, H - 6); }
+  // EMA
+  [[e50, 50, '#f5c451'], [e200, 200, '#7aa2ff']].forEach(([ser, p, col]) => {
+    g.strokeStyle = col; g.lineWidth = 1.4; g.beginPath(); let started = false;
+    ks.forEach((k, i) => { const v = at(ser, p, off + i); if (v == null) return; const xx = i * cw + cw / 2; started ? g.lineTo(xx, y(v)) : g.moveTo(xx, y(v)); started = true; });
+    g.stroke();
+  });
+  // lumânări
+  ks.forEach((k, i) => {
+    const up = k.close >= k.open, col = up ? '#2ee59d' : '#ff5c7a', xx = i * cw + cw / 2;
+    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(Math.round(xx) + .5, y(k.high)); g.lineTo(Math.round(xx) + .5, y(k.low)); g.stroke();
+    const bw = Math.max(1, cw * .62), y1 = y(Math.max(k.open, k.close)), y2 = y(Math.min(k.open, k.close));
+    g.fillRect(xx - bw / 2, y1, bw, Math.max(1, y2 - y1));
+  });
+  // nivelurile poziției deschise (simulare, pista 1h)
+  levels.forEach(([v, col, lab]) => { const yy = Math.round(y(v)) + .5; g.setLineDash([5, 4]); g.strokeStyle = col; g.beginPath(); g.moveTo(0, yy); g.lineTo(W - R, yy); g.stroke(); g.setLineDash([]); g.fillStyle = col; g.fillText(lab, 4, yy - 4); });
+  // prețul curent
+  const last = ks[ks.length - 1], ly = y(last.close), up = last.close >= last.open;
+  g.setLineDash([2, 3]); g.strokeStyle = up ? '#2ee59d' : '#ff5c7a'; g.beginPath(); g.moveTo(0, ly); g.lineTo(W - R, ly); g.stroke(); g.setLineDash([]);
+  g.fillStyle = up ? '#2ee59d' : '#ff5c7a'; g.fillRect(W - R + 1, ly - 9, R - 2, 18); g.fillStyle = '#04110b'; g.fillText(fmt(last.close), W - R + 5, ly + 4);
+  // lumânarea atinsă
+  const ki = chartPick == null ? ks.length - 1 : Math.min(ks.length - 1, Math.max(0, chartPick));
+  if (chartPick != null) { const xx = ki * cw + cw / 2; g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(xx, top); g.lineTo(xx, bot); g.stroke(); }
+  const k = ks[ki], ch = (k.close / k.open - 1) * 100, d = new Date(k.time);
+  const v50 = at(e50, 50, off + ki), v200 = at(e200, 200, off + ki);
+  info.innerHTML = `<b>${chartSym}/USDT · ${chartIv}</b> ${d.toLocaleString('ro-RO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}<br>
+    D ${fmt(k.open)} · Max ${fmt(k.high)} · Min ${fmt(k.low)} · Î ${fmt(k.close)} <span class="${ch >= 0 ? 'pos' : 'neg'}">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span><br>
+    <span style="color:#f5c451">EMA50 ${fmt(v50)}</span> · <span style="color:#7aa2ff">EMA200 ${fmt(v200)}</span> · <span class="mut">live, la 5 s · ${source || ''}</span>`;
+}
+function chartTouch(e) {
+  const cv = $('#liveChart'), r = cv.getBoundingClientRect(), t = e.touches ? e.touches[0] : e;
+  if (!chartData) return;
+  const n = Math.min(chartData.length, Math.max(40, Math.floor(r.width / 7))), cw = (r.width - 62) / n;
+  const i = Math.floor((t.clientX - r.left) / cw);
+  chartPick = i >= n - 1 || i < 0 ? null : i; drawChart();
+}
+function showTv() {
   embed('#tvChart', 'advanced-chart', {
-    symbol: `BINANCE:${chartSym}USDT`, interval: chartIv, theme: 'dark', style: '1', locale: 'ro', timezone: 'Europe/Bucharest',
+    symbol: `BINANCE:${chartSym}USDT`, interval: TV_IV[chartIv], theme: 'dark', style: '1', locale: 'ro', timezone: 'Europe/Bucharest',
     autosize: true, hide_side_toolbar: true, allow_symbol_change: false, backgroundColor: 'rgba(7,11,20,1)',
     studies: [20, 50, 100, 200].map(length => ({ id: 'MAExp@tv-basicstudies', inputs: { length } })).concat(['RSI@tv-basicstudies', 'MACD@tv-basicstudies']),
   });
+  $('#tvChart').hidden = false;
   embed('#tvTech', 'technical-analysis', {
-    interval: chartIv === '60' ? '1h' : chartIv === '240' ? '4h' : '1D', width: '100%', height: 420, isTransparent: true,
+    interval: chartIv === '1d' ? '1D' : chartIv, width: '100%', height: 420, isTransparent: true,
     symbol: `BINANCE:${chartSym}USDT`, showIntervalTabs: true, displayMode: 'single', locale: 'ro', colorTheme: 'dark',
   });
 }
+// Marcajul oficial TradingView. Dacă widgetul nu apare (blocat sau fără rețea),
+// arătăm un buton care deschide graficul direct în TradingView.
 function embed(sel, name, cfg) {
   const box = $(sel);
-  box.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
+  box.innerHTML = '<div class="tradingview-widget-container" style="height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div>';
   const sc = document.createElement('script');
+  sc.type = 'text/javascript';
   sc.src = `https://s3.tradingview.com/external-embedding/embed-widget-${name}.js`;
   sc.async = true;
   sc.textContent = JSON.stringify(cfg);
-  box.appendChild(sc);
+  box.firstChild.appendChild(sc);
+  const sym = (cfg.symbol || 'BINANCE:BTCUSDT');
+  setTimeout(() => {
+    if (box.querySelector('iframe')) return;
+    const url = name === 'events' ? 'https://www.tradingview.com/economic-calendar/' : name === 'timeline' ? 'https://www.tradingview.com/news/markets/crypto/' : `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}`;
+    box.innerHTML = `<div class="tvfail"><p>TradingView nu s-a încărcat în pagină.</p><a class="btn" href="${url}" target="_blank" rel="noopener">Deschide în TradingView</a></div>`;
+  }, 12000);
 }
 
 // ---------- evenimente ----------
-function go(t) { tab = t; render(); if (t === 'grafic' && !$('#tvChart').childElementCount) renderChart(); window.scrollTo(0, 0); }
+function go(t) { tab = t; render(); if (t === 'grafic') { renderChart(); chartLoop(); } window.scrollTo(0, 0); }
 document.addEventListener('click', async e => {
   const g = e.target.closest('[data-goto]');
   if (g) { sigSym = g.dataset.goto; sigTid = 'h1'; go('semnale'); return; }
@@ -516,8 +608,12 @@ document.addEventListener('click', async e => {
   if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copiat ✓'; } catch (_) {} }
   if (b.dataset.act === 'refresh') { b.textContent = 'Se actualizează…'; refresh(); }
   if (b.dataset.act === 'export') exportCsv();
+  if (b.dataset.act === 'tv') { b.hidden = true; showTv(); }
   if (b.dataset.act === 'reset' && confirm('Ștergi toate pozițiile și istoricul simulării?')) { S = defaults(); save(); refresh(); }
 });
+window.addEventListener('resize', () => { if (tab === 'grafic') drawChart(); });
+['touchstart', 'touchmove', 'mousemove'].forEach(ev => document.addEventListener(ev, e => { if (e.target.id === 'liveChart') chartTouch(e); }, { passive: true }));
+document.addEventListener('mouseleave', () => { chartPick = null; if (tab === 'grafic') drawChart(); });
 document.addEventListener('change', async e => {
   if (e.target.id === 'margin') { S.settings.margin = Math.max(10, +e.target.value || 100); save(); }
   if (e.target.id === 'autoSw') { S.settings.auto = e.target.checked; save(); }
@@ -535,8 +631,26 @@ function exportCsv() {
   a.download = 'pilot-crypto-istoric.csv'; a.click();
 }
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+// Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
+const APP_VERSION = '5';
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+}
+async function checkVersion() {
+  try {
+    const v = (await (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' })).text()).trim();
+    if (v && v !== APP_VERSION) {
+      const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+      location.reload();
+    }
+  } catch (e) {}
+}
+checkVersion();
+setInterval(checkVersion, 5 * 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkVersion(); refresh(); } });
 render();
 refresh();
 setInterval(refresh, 60000);
