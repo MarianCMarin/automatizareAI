@@ -128,3 +128,5 @@ nav button.on { color:var(--acc); border-color:rgba(46,229,157,.45); background:
 #liveChart { width:100%; height:68vh; min-height:440px; border-radius:16px; border:1px solid var(--line); overflow:hidden; margin-top:10px; background:#131722; }
 .chartinfo { font-size:13px; line-height:1.55; margin:8px 2px; color:var(--txt, #e6ebf5); }
 .chartinfo .pos { color:#2ee59d } .chartinfo .neg { color:#ff5c7a } .chartinfo .mut { color:var(--mut) }
+.chips.tools { margin-top:10px; }
+.chips.tools button { font-size:13px; padding:8px 12px; }

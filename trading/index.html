@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header id="top">
@@ -30,9 +30,10 @@
   <section id="grafic" hidden>
     <div id="chartTabs" class="chips"></div>
     <div id="chartIv" class="seg"></div>
+    <div id="chartTools" class="chips tools"></div>
     <div id="liveChart"></div>
     <div id="chartInfo" class="chartinfo"></div>
-    <p class="note">Grafic TradingView Lightweight Charts, live la 5 s, cu aceleași prețuri ca semnalele: EMA 20/50/100/200, volum, RSI 14 și MACD (12, 26, 9), ca pe TradingView. Liniile punctate: intrarea, stopul și parțialul poziției deschise pe 1h. Trage ca să derulezi, ciupește ca să mărești, atinge o lumânare ca să vezi valorile.</p>
+    <p class="note">Grafic TradingView Lightweight Charts, live la 5 s, cu aceleași prețuri ca semnalele: EMA 20/50/100/200, volum, RSI 14 și MACD (12, 26, 9), ca pe TradingView. Liniile pline: roșu = rezistență, verde = suport (calculate din vârfurile și minimele anterioare; ×N = de câte ori a atins prețul nivelul), galben = liniile tale. Liniile punctate: intrarea, stopul și parțialul poziției deschise pe 1h. Trage ca să derulezi, ciupește ca să mărești, atinge o lumânare ca să vezi valorile.</p>
     <button class="btn ghost" data-act="tv">Grafic avansat TradingView</button>
     <div id="tvChart" class="tv" hidden></div>
     <h3>Părerea TradingView</h3>
@@ -50,7 +51,7 @@
   <button data-tab="profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profil</button>
 </nav>
 <script src="js/vendor/lightweight-charts.standalone.production.js"></script>
-<script src="js/pilot.js?v=6"></script>
-<script src="js/app.js?v=6"></script>
+<script src="js/pilot.js?v=7"></script>
+<script src="js/app.js?v=7"></script>
 </body>
 </html>

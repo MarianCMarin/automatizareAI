@@ -481,7 +481,7 @@ const TV_IV = { '15m': '15', '1h': '60', '4h': '240', '1d': 'D' };
 function renderChart() {
   $('#chartTabs').innerHTML = SYMBOLS.map(s => `<button data-chart="${s}" class="${s === chartSym ? 'on' : ''}">${s}</button>`).join('');
   $('#chartIv').innerHTML = [['15m', '15m'], ['1h', '1h'], ['4h', '4h'], ['1d', '1 zi']].map(([v, l]) => `<button data-iv="${v}" class="${v === chartIv ? 'on' : ''}">${l}</button>`).join('');
-  if (lw && lw.key !== chartSym + chartIv) { lw.chart.remove(); lw = null; $('#liveChart').innerHTML = ''; } legend(); loadChart();
+  if (lw && lw.key !== chartSym + chartIv) { lw.chart.remove(); lw = null; $('#liveChart').innerHTML = ''; } legend(); toolbar(); loadChart();
   if ($('#tvChart').childElementCount) showTv();
 }
 // Graficul folosește TradingView Lightweight Charts (biblioteca open-source a TradingView,
@@ -489,6 +489,40 @@ function renderChart() {
 const LWC = window.LightweightCharts;
 const TVC = { up: '#26a69a', down: '#ef5350', ema: { 20: '#f7c548', 50: '#2962ff', 100: '#ab47bc', 200: '#ff6d00' } };
 let lw = null;
+// ---------- suport și rezistență ----------
+// Automat: vârfuri și minime locale (5 lumânări de fiecare parte), grupate când sunt la mai puțin de 0,6%;
+// păstrăm cele mai atinse 3 niveluri deasupra prețului și 3 dedesubt. Manual: liniile tale, salvate pe telefon.
+let drawMode = false, autoSR = true;
+const LINES_KEY = 'crypto-ai-lines';
+function myLines() { try { return (JSON.parse(localStorage.getItem(LINES_KEY)) || {})[chartSym] || []; } catch (e) { return []; } }
+function saveLines(L) { let all = {}; try { all = JSON.parse(localStorage.getItem(LINES_KEY)) || {}; } catch (e) {} all[chartSym] = L; localStorage.setItem(LINES_KEY, JSON.stringify(all)); }
+function srLevels(rows) {
+  const w = 5, piv = [];
+  for (let i = w; i < rows.length - w; i++) {
+    const seg = rows.slice(i - w, i + w + 1);
+    if (rows[i].high === Math.max(...seg.map(k => k.high))) piv.push(rows[i].high);
+    if (rows[i].low === Math.min(...seg.map(k => k.low))) piv.push(rows[i].low);
+  }
+  piv.sort((a, b) => a - b);
+  const cl = [];
+  piv.forEach(v => { const c = cl[cl.length - 1]; if (c && v / c.avg - 1 < 0.006) { c.sum += v; c.n++; c.avg = c.sum / c.n; } else cl.push({ sum: v, n: 1, avg: v }); });
+  const price = rows[rows.length - 1].close;
+  const pick = arr => arr.filter(c => c.n >= 2).sort((a, b) => b.n - a.n).slice(0, 3);
+  return { res: pick(cl.filter(c => c.avg > price)), sup: pick(cl.filter(c => c.avg < price)) };
+}
+function drawSR() {
+  if (!lw || !lw.data) return;
+  (lw.sr || []).forEach(l => lw.candle.removePriceLine(l)); lw.sr = [];
+  const add = (price, color, title, style) => lw.sr.push(lw.candle.createPriceLine({ price, color, lineWidth: 2, lineStyle: style, axisLabelVisible: true, title }));
+  if (autoSR) { const L = srLevels(lw.data.k); L.res.forEach(c => add(c.avg, '#ef5350', `rezistență ×${c.n}`, LWC.LineStyle.Solid)); L.sup.forEach(c => add(c.avg, '#26a69a', `suport ×${c.n}`, LWC.LineStyle.Solid)); }
+  myLines().forEach(v => add(v, '#f7c548', 'linia mea', LWC.LineStyle.Solid));
+}
+function toolbar() {
+  const t = $('#chartTools'); if (!t) return;
+  t.innerHTML = `<button data-act="draw" class="${drawMode ? 'on' : ''}">${drawMode ? 'Atinge graficul la preț…' : '✎ Trage o linie'}</button>
+    <button data-act="autosr" class="${autoSR ? 'on' : ''}">Suport/rezistență auto</button>
+    <button data-act="clearlines">Șterge liniile mele</button>`;
+}
 const tzShift = t => Math.floor(t / 1000) - new Date(t).getTimezoneOffset() * 60;
 function rsiWilder(c, p = 14) {
   const out = new Array(c.length).fill(null); if (c.length <= p) return out;
@@ -525,6 +559,12 @@ function buildChart() {
   const panes = chart.panes(); if (panes[1]) panes[1].setHeight(100); if (panes[2]) panes[2].setHeight(100);
   lw = { chart, candle, vol, ema, rsi, macd, signal, hist, lines: [], key: chartSym + chartIv, data: null };
   chart.subscribeCrosshairMove(prm => legend(prm && prm.time));
+  chart.subscribeClick(prm => {
+    if (!drawMode || !prm.point) return;
+    const v = candle.coordinateToPrice(prm.point.y); if (v == null) return;
+    const L = myLines(); L.push(+v.toPrecision(6)); saveLines(L);
+    drawMode = false; drawSR(); toolbar();
+  });
 }
 function legend(t) {
   const info = $('#chartInfo'); if (!lw || !lw.data) { info.innerHTML = chartErr || 'Se încarcă prețurile…'; return; }
@@ -560,6 +600,7 @@ async function loadChart() {
   [20, 50, 100, 200].forEach(p => lw.ema[p].setData(pts(ema[p])));
   lw.rsi.setData(pts(rsi)); lw.macd.setData(pts(macd)); lw.signal.setData(pts(sig));
   lw.hist.setData(macd.map((v, i) => v == null || sig[i] == null ? { time: T[i] } : { time: T[i], value: v - sig[i], color: v - sig[i] >= 0 ? '#26a69a' : '#ef5350' }));
+  drawSR();
   lw.lines.forEach(l => lw.candle.removePriceLine(l)); lw.lines = [];
   const pos = S.tracks.h1.positions[sym];
   if (pos) [[pos.entry, '#b2b5be', 'intrare'], [pos.stop, '#ef5350', 'stop'], [pos.partial, '#26a69a', 'parțial 0.75R']].forEach(([v, col, title]) => { if (v) lw.lines.push(lw.candle.createPriceLine({ price: v, color: col, lineStyle: LWC.LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true, title })); });
@@ -618,6 +659,9 @@ document.addEventListener('click', async e => {
   if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copiat ✓'; } catch (_) {} }
   if (b.dataset.act === 'refresh') { b.textContent = 'Se actualizează…'; refresh(); }
   if (b.dataset.act === 'export') exportCsv();
+  if (b.dataset.act === 'draw') { drawMode = !drawMode; toolbar(); }
+  if (b.dataset.act === 'autosr') { autoSR = !autoSR; drawSR(); toolbar(); }
+  if (b.dataset.act === 'clearlines') { saveLines([]); drawSR(); }
   if (b.dataset.act === 'tv') { b.hidden = true; showTv(); }
   if (b.dataset.act === 'reset' && confirm('Ștergi toate pozițiile și istoricul simulării?')) { S = defaults(); save(); refresh(); }
 });
@@ -639,7 +683,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-const APP_VERSION = '6';
+const APP_VERSION = '7';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
