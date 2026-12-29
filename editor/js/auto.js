@@ -208,6 +208,22 @@ function overlap(a, b) {
   return c;
 }
 const FILLER = /^(a+|ă+|î+|m+|e+|hm+|mhm|deci|bun|gata|stai|stop)$/;
+// începutul și finalul: videoul pornește pe primul cuvânt adevărat și se oprește după ultimul.
+// Scot zgomotele scurte și izolate de la margini (respirație, foșnet, „gata”, atins microfonul).
+export function trimEdges(segs, tr) {
+  let out = segs.map(x => [...x]);
+  const isNoise = (a, b) => a[1] - a[0] < 0.6 && b && b[0] - a[1] >= 0.4;
+  while (out.length > 1 && isNoise(out[0], out[1])) out.shift();
+  const lastNoise = () => { const z = out[out.length - 1], y = out[out.length - 2]; return z[1] - z[0] < 0.6 && z[0] - y[1] >= 0.4; };
+  while (out.length > 1 && lastNoise()) out.pop();
+  const real = (tr || []).filter(c => !key(c.text).every(w => FILLER.test(w)));
+  if (real.length) {
+    const st = real[0].s - 0.12, en = real[real.length - 1].e + 0.5;
+    if (st > 0.2) out = out.map(([a, b]) => [Math.max(a, st), b]).filter(([a, b]) => b - a > 0.15);
+    out = out.map(([a, b]) => [a, Math.min(b, en)]).filter(([a, b]) => b - a > 0.15);
+  }
+  return out.length ? out : segs;
+}
 export function findTakes(tr, mediaId) {
   tr = tr || [];
   const n = tr.length, next = new Array(n).fill(-1), prev = new Array(n).fill(-1);
@@ -281,7 +297,7 @@ export function direct({ items, music, musicBeats, options, timeline }) {
       const groups = findTakes(it.analysis.transcript, it.media.id);
       const rr = takeRanges(it.analysis.transcript, groups, options.takeChoice);
       takes.push(...groups);
-      for (const [s, e] of subtract(it.analysis.segments, rr)) {
+      for (const [s, e] of trimEdges(subtract(it.analysis.segments, rr), it.analysis.transcript)) {
         // planurile lungi se rup în două-trei cadre cu încadrare diferită
         const n = Math.max(1, Math.round((e - s) / maxShot));
         const step = (e - s) / n;
