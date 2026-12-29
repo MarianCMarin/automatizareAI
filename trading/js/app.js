@@ -470,7 +470,7 @@ function renderProfil() {
       <button class="btn ghost" data-act="export">Exportă istoricul (CSV)</button>
       <button class="btn ghost danger" data-act="reset">Șterge simularea</button>
     </div>
-    <div class="note"><b>Reguli:</b> ${P.RULES_VERSION}. Levier maxim x5: la x5, o mișcare de ~20% împotrivă lichidează, la x2 ~50%. Comision 0.05% pe parte, inclus. Monede: ${CORE.join(', ')}, plus ${NEW.join(', ')} (noi, în backtest). Simulare pornită ${time(S.startedAt)}.</div>
+    <div class="note"><b>Reguli:</b> ${P.RULES_VERSION}. Levier maxim x5: la x5, o mișcare de ~20% împotrivă lichidează, la x2 ~50%. Comision 0.05% pe parte, inclus. Monede: ${CORE.join(', ')}, plus ${NEW.join(', ')} (noi, în backtest). Simulare pornită ${time(S.startedAt)}. Versiunea aplicației: ${APP_VERSION}.</div>
     <div class="note"><b>Banii stau în Pionex.</b> Depunerea o faci în aplicația Pionex. Ordinele directe din aplicația asta cer un server privat care ține cheia API (niciodată pe telefon sau pe GitHub) și funcții de futures pe care clientul tău Pionex încă nu le are. Le construim când pragul e atins.</div>`;
 }
 
@@ -489,14 +489,23 @@ function renderChart() {
     symbol: `BINANCE:${chartSym}USDT`, showIntervalTabs: true, displayMode: 'single', locale: 'ro', colorTheme: 'dark',
   });
 }
+// Marcajul oficial TradingView. Dacă widgetul nu apare (blocat sau fără rețea),
+// arătăm un buton care deschide graficul direct în TradingView.
 function embed(sel, name, cfg) {
   const box = $(sel);
-  box.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
+  box.innerHTML = '<div class="tradingview-widget-container" style="height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div>';
   const sc = document.createElement('script');
+  sc.type = 'text/javascript';
   sc.src = `https://s3.tradingview.com/external-embedding/embed-widget-${name}.js`;
   sc.async = true;
   sc.textContent = JSON.stringify(cfg);
-  box.appendChild(sc);
+  box.firstChild.appendChild(sc);
+  const sym = (cfg.symbol || 'BINANCE:BTCUSDT');
+  setTimeout(() => {
+    if (box.querySelector('iframe')) return;
+    const url = name === 'events' ? 'https://www.tradingview.com/economic-calendar/' : name === 'timeline' ? 'https://www.tradingview.com/news/markets/crypto/' : `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}`;
+    box.innerHTML = `<div class="tvfail"><p>TradingView nu s-a încărcat în pagină.</p><a class="btn" href="${url}" target="_blank" rel="noopener">Deschide în TradingView</a></div>`;
+  }, 12000);
 }
 
 // ---------- evenimente ----------
@@ -535,8 +544,26 @@ function exportCsv() {
   a.download = 'pilot-crypto-istoric.csv'; a.click();
 }
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+// Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
+const APP_VERSION = '4';
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+}
+async function checkVersion() {
+  try {
+    const v = (await (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' })).text()).trim();
+    if (v && v !== APP_VERSION) {
+      const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+      location.reload();
+    }
+  } catch (e) {}
+}
+checkVersion();
+setInterval(checkVersion, 5 * 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkVersion(); refresh(); } });
 render();
 refresh();
 setInterval(refresh, 60000);
