@@ -1,6 +1,6 @@
 {
-  "name": "Regizor — editor video",
-  "short_name": "Regizor",
+  "name": "Dirijor AI Editare Video",
+  "short_name": "Dirijor AI",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
