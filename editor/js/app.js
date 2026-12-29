@@ -291,7 +291,7 @@ function draw(t) {
     ctx.globalAlpha = 1;
   }
   applyLook();
-  if (L) drawBigScene(ctx, W, H, t, project.styleId, L, (x, y, w, h) => drawMain({ x, y, w, h }, L.scene.type === 'end'));
+  if (L) drawBigScene(ctx, W, H, t, project.styleId, L, (x, y, w, h) => drawMain({ x, y, w, h }, L.scene.type === 'end'), id => { const m = media.get(id); return m && m.img; });
   if (styled) drawSmallScenes(ctx, W, H, t, project.styleId, project.scenes, totalDur(), L);
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   if (fx.white) fill('source-over', '#ffffff', fx.white);
@@ -656,7 +656,7 @@ function renderTimeline() {
     s += d;
   });
   $('#trMain').innerHTML = html;
-  const SC = { hook: 'Cârlig', steps: 'Pași', fact: 'Cifră', concept: 'Obiect', kw: 'Cuvânt', end: 'Final' };
+  const SC = { hook: 'Cârlig', steps: 'Pași', fact: 'Cifră', concept: 'Obiect', kw: 'Cuvânt', end: 'Final', card: 'Idee', photo: 'Foto' };
   $('#trOver').innerHTML = (project.scenes || []).filter(s => SC[s.type]).map(s => `<div class="blk scn${selected && selected.id === s.id ? ' sel' : ''}" data-k="scene" data-id="${s.id}" style="left:${X(s.start)}px;width:${Math.max(4, (s.end - s.start) * pps)}px">${SC[s.type]}${s.label ? ': ' + esc(s.label) : ''}</div>`).join('') + project.overlays.map(o => `<div class="blk${selected && selected.id === o.id ? ' sel' : ''}" data-k="over" data-id="${o.id}" style="left:${X(o.start)}px;width:${Math.max(4, (o.out - o.in) * pps)}px">▣ ${esc(media.get(o.mediaId)?.name || '')}</div>`).join('');
   $('#trText').innerHTML = project.texts.map(t => `<div class="blk${selected && selected.id === t.id ? ' sel' : ''}" data-k="text" data-id="${t.id}" style="left:${X(t.start)}px;width:${Math.max(4, (t.end - t.start) * pps)}px">${esc(t.text)}</div>`).join('');
   const mm = project.music && media.get(project.music.mediaId);
@@ -781,7 +781,7 @@ function openTool(tool, refresh) {
     A['in:title'] = v => setAutoOpts({ title: v });
     A.music = () => $('#fileMusic').click();
     A.pick = () => { ensureAudio(); $('#fileAuto').click(); };
-    A.redo = () => { ensureAudio(); if (project.autoIds && project.autoIds.every(id => media.has(id))) return runAuto(project.autoIds, { noExport: true }); runAuto([...media.values()].filter(m => m.type !== 'audio' && (!project.music || m.id !== project.music.mediaId)).map(m => m.id)); };
+    A.redo = () => { ensureAudio(); if (project.autoIds && project.autoIds.every(id => media.has(id))) return runAuto(project.autoIds, { noExport: true }); runAuto([...media.values()].filter(m => m.type !== 'audio' && !(project.media[m.id] || {}).stock && (!project.music || m.id !== project.music.mediaId)).map(m => m.id)); };
     return;
   }
   if (tool === 'media') {
@@ -900,18 +900,42 @@ function openTool(tool, refresh) {
     return;
   }
   if (tool === 'scenes') {
-    const NAMES = { kw: 'Cuvântul uriaș', hook: 'Cârligul (primele secunde)', steps: 'Pașii pe ecran plin', fact: 'Cifra (ecran împărțit)', concept: 'Obiectul pe ecran plin', end: 'Finalul', chapters: 'Capitolele', metaphor: 'Metafora (iconița care ține tot clipul)', progress: 'Bara de progres' };
+    const NAMES = { card: 'Cartonașul cu ideea', photo: 'Fotografie reală (jumătate de ecran)', kw: 'Cuvântul uriaș', hook: 'Cârligul (primele secunde)', steps: 'Pașii pe ecran plin', fact: 'Cifra (ecran împărțit)', concept: 'Obiectul pe ecran plin', end: 'Finalul', chapters: 'Capitolele', metaphor: 'Metafora (iconița care ține tot clipul)', progress: 'Bara de progres' };
     const sc = (project.scenes || []).slice().sort((a, b) => a.start - b.start);
     const field = s => s.type === 'hook' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="text" value="${esc(s.text)}">`
       : s.type === 'end' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="cta" value="${esc(s.cta)}">`
       : s.type === 'fact' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="value" value="${esc(s.value)}" style="max-width:70px"><input type="text" data-i="sv" data-id="${s.id}" data-f="label" value="${esc(s.label || '')}">`
-      : s.type === 'concept' || s.type === 'kw' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="label" value="${esc(s.label)}">`
+      : s.type === 'photo' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="label" value="${esc(s.label)}"><button class="chip" data-a="nextPhoto" data-v="${s.id}">🔄 Altă imagine</button><button class="chip" data-a="toCard" data-v="${s.id}">Fără imagine</button>`
+      : s.type === 'concept' || s.type === 'kw' || s.type === 'card' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="label" value="${esc(s.label)}">`
       : s.type === 'steps' ? s.items.map((it, k) => `<input type="text" data-i="sv" data-id="${s.id}" data-f="item${k}" value="${esc(it.label)}">`).join('') : '';
     openSheet(tool, '🎬 Scenele regizorului', `
       <p class="hint">Ce pune regizorul peste filmare, pe cuvintele rostite. Poți schimba textul sau scoate o scenă.</p>
+      <div class="lbl">Cuvintele mele vizuale (${Object.keys(getMyWords()).length})</div>
+      <p class="hint">Când spui cuvântul, apare imaginea. Scrie cuvântul cum îl rostești și ce imagine vrei (poți scrie în engleză, găsește mai bine).</p>
+      <div class="row"><input type="text" id="mwA" placeholder="cuvântul (ex: dirijor)" style="flex:1"><input type="text" id="mwB" placeholder="imaginea (ex: orchestra conductor)" style="flex:1"></div>
+      <div class="row"><button class="act" data-a="addWord">＋ Adaugă cuvântul</button></div>
+      <div class="list">${Object.entries(getMyWords()).map(([k, v]) => `<div class="item"><div class="grow">${esc(k)} → <b>${esc(v)}</b></div><button class="chip" data-a="delWord" data-v="${esc(k)}">✕</button></div>`).join('')}</div>
+      <div class="lbl">Scenele din montaj</div>
       <div class="list">${sc.map(s => `<div class="item" style="flex-wrap:wrap"><button class="chip" data-a="go" data-v="${s.id}">${fmt(s.start)}</button><div class="grow">${NAMES[s.type] || s.type}</div><button class="chip" data-a="del" data-v="${s.id}">✕</button>${field(s) ? `<div style="display:flex;gap:6px;width:100%;flex-wrap:wrap">${field(s)}</div>` : ''}</div>`).join('') || '<p class="hint">Nu sunt scene. Folosește ✨ Auto cu stilul RESET sau Dirijor.</p>'}</div>`);
     A.go = id => { const s = project.scenes.find(x => x.id === id); if (s) renderAt(Math.min(totalDur(), s.start + 0.6)); };
     A.del = id => edit(() => { project.scenes = project.scenes.filter(x => x.id !== id); });
+    A.addWord = () => {
+      const w = $('#mwA').value.trim(), q = $('#mwB').value.trim();
+      if (!w) return toast('Scrie cuvântul');
+      setMyWords({ ...getMyWords(), [w.toLowerCase()]: q || w });
+      toast('Salvat. La următorul montaj apare imaginea pe cuvântul ăsta.'); refreshSheet();
+    };
+    A.delWord = k => { const o = getMyWords(); delete o[k]; setMyWords(o); refreshSheet(); };
+    A.toCard = id => edit(() => { const s = project.scenes.find(x => x.id === id); if (s) { s.type = 'card'; delete s.mediaId; } });
+    A.nextPhoto = async id => {
+      const s = project.scenes.find(x => x.id === id); if (!s || !s.query) return;
+      busy('Caut altă imagine…', 1);
+      const ph = await photoFor(s.query, (s.idx ?? -1) + 1);
+      unbusy();
+      if (!ph) return toast('N-am găsit altă imagine');
+      edit(() => { s.mediaId = ph.id; s.credit = ph.credit; s.idx = ph.idx; });
+      renderAt(s.start + 0.8); refreshSheet();
+    };
     A['in:sv'] = (v, el) => {
       const s = project.scenes.find(x => x.id === el.dataset.id); if (!s) return;
       const f = el.dataset.f;
@@ -1024,7 +1048,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 29.12.2026 · v6 (ascultă cuvânt cu cuvânt, taie bâlbele).</p>
+      <p class="hint">Versiunea aplicației: 29.12.2026 · v7 (imagini pe idei: cartonașe și fotografii reale).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1113,17 +1137,18 @@ async function runAuto(ids, extra = {}) {
       project.styleId = preset ? o.style : null;
       project.autoIds = ids;
       project.takeGroups = (r.takes || []).map(g => ({ key: g.key, keep: g.keep, items: g.items.map(i => ({ mediaId: i.mediaId, s: i.s, e: i.e, text: i.text })) }));
-      project.scenes = preset ? planScenes(o.style, totalDur(r.clips), r.words, r.sentences, { title: o.title, cta: o.cta }) : [];
+      project.scenes = preset ? planScenes(o.style, totalDur(r.clips), r.words, r.sentences, { title: o.title, cta: o.cta, myWords: getMyWords() }) : [];
       if (r.music) project.music = r.music;
       project.look = r.look; project.fadeOut = !preset; project.fadeIn = false;
     });
     items.forEach(it => { if (it.analysis) delete it.analysis.audio; });
+    if ((project.scenes || []).some(sc => sc.type === 'photo')) { busy('Caut imagini reale pentru ce spui…', 1); await addPhotos(project.scenes); save(); }
     selected = null;
     unbusy();
     setCanvasSize(PREVIEW);
     renderAt(0);
     const saved = ids.reduce((a, id) => a + (media.get(id).type === 'video' ? media.get(id).duration : 0), 0) - totalDur();
-    const ns = (project.scenes || []).filter(s => ['steps', 'fact', 'concept'].includes(s.type)).length;
+    const ns = (project.scenes || []).filter(s => ['steps', 'fact', 'concept', 'card', 'photo', 'kw'].includes(s.type)).length;
     const nt = (r.takes || []).length;
     toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze` : ''}${nt ? `, ${nt} fraze cu duble (am păstrat ultima)` : ''}${r.wordCuts ? `, ${r.wordCuts} bâlbe și cuvinte repetate` : ''}${ns ? `, ${ns} scene pe ecran` : ''}` : `Gata montajul pe ritm: ${fmt(totalDur())}`);
     if (o.review && project.texts.some(t => t.style === 'caption')) { openTool('subs'); toast('Verifică subtitrările, apoi apasă „Exportă”'); }
@@ -1132,6 +1157,58 @@ async function runAuto(ids, extra = {}) {
     console.error(e);
     unbusy();
     toast('Ceva n-a mers: ' + (e.message || e));
+  }
+}
+
+// cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
+function getMyWords() { try { return JSON.parse(localStorage.getItem('myWords') || '{}'); } catch (e) { return {}; } }
+function setMyWords(o) { localStorage.setItem('myWords', JSON.stringify(o)); }
+// ================= Imagini reale =================
+// Fotografii libere de drepturi pentru ce se spune: întâi Openverse (fotografii Creative Commons),
+// apoi Wikimedia Commons. Se descarcă pe telefon o singură dată și rămân în proiect.
+const PHOTO_LIC = 'cc0,pdm,by,by-sa';
+async function photoCandidates(q) {
+  const out = [];
+  try {
+    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&license=${PHOTO_LIC}&page_size=8&mature=false&aspect_ratio=wide,square`);
+    if (r.ok) (await r.json()).results.forEach(x => out.push({ url: `https://api.openverse.org/v1/images/${x.id}/thumb/`, credit: `Foto: ${(x.creator || 'autor necunoscut').slice(0, 30)} · ${String(x.license || '').toUpperCase()}` }));
+  } catch (e) {}
+  try {
+    const r = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q + ' filetype:bitmap')}&gsrlimit=8&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1080&format=json&origin=*`);
+    if (r.ok) Object.values((await r.json()).query?.pages || {}).sort((a, b) => a.index - b.index).forEach(pg => {
+      const ii = pg.imageinfo && pg.imageinfo[0]; if (!ii || !ii.thumburl) return;
+      const md = ii.extmetadata || {}, strip = h => String(h || '').replace(/<[^>]+>/g, '').trim();
+      out.push({ url: ii.thumburl, credit: `Foto: ${strip(md.Artist?.value).slice(0, 30) || 'Wikimedia'} · ${strip(md.LicenseShortName?.value) || 'Wikimedia Commons'}` });
+    });
+  } catch (e) {}
+  return out;
+}
+async function photoFor(q, skip = 0) {
+  const cands = await photoCandidates(q);
+  for (let i = skip; i < cands.length; i++) {
+    try {
+      const r = await fetch(cands[i].url);
+      const b = await r.blob();
+      if (!r.ok || !b.type.startsWith('image') || b.size < 8000) continue;
+      const id = uid();
+      const m = await loadMedia(id, b, q);
+      if (m.w < 300) continue;
+      project.media[id].stock = { q, credit: cands[i].credit, idx: i };
+      db.putMedia(id, b);
+      return { id, credit: cands[i].credit, idx: i };
+    } catch (e) {}
+  }
+  return null;
+}
+async function addPhotos(scenes) {
+  const got = {};
+  for (const sc of scenes.filter(x => x.type === 'photo')) {
+    // aceeași căutare din proiect se refolosește, nu se descarcă din nou
+    const prev = Object.entries(project.media).find(([id, pm]) => pm.stock && pm.stock.q === sc.query && media.has(id));
+    let ph = got[sc.query] || (prev && { id: prev[0], credit: prev[1].stock.credit, idx: prev[1].stock.idx });
+    if (!ph) ph = await photoFor(sc.query);
+    if (ph) { got[sc.query] = ph; sc.mediaId = ph.id; sc.credit = ph.credit; sc.idx = ph.idx; }
+    else sc.type = 'card'; // fără internet sau fără rezultat: rămâne cartonașul cu iconița
   }
 }
 
@@ -1220,5 +1297,5 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && exp
   changed();
   renderAt(0);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.__regizor = { get project() { return project; }, media, runAuto, exportVideo, totalDur, renderAt, get cur() { return cur; } };
+  window.__regizor = { get project() { return project; }, media, runAuto, exportVideo, totalDur, renderAt, addPhotos, get cur() { return cur; } };
 })();

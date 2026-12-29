@@ -1,6 +1,8 @@
 // Rețetele de regie stabilite cu Marian (fișa de stil RESET din 25.12.2026, stilul v3 aprobat pe 16.12,
 // formatul Dirijor din 12.12) și scenele desenate în cod pe care le folosesc.
 import { ICONS, LEXICON, METAPHORS } from './lexicon.js';
+import { ICONS_AI, LEXICON_AI } from './lexicon_ai.js';
+const ICO = { ...ICONS, ...ICONS_AI };
 
 export const PRESETS = {
   reset: {
@@ -22,7 +24,10 @@ export const PRESETS = {
     zooms: [[1.0, 1.06], [1.14, 1.1]],
     maxShot: 3.5, pace: 'rapid', music: 0.25, look: 'clar',
     progress: true, chapters: false, metaphor: false, steps: true, facts: true,
-    concepts: { gap: 3.5, max: 10, dur: 1.2 }, kw: { every: 4.5, dur: 1.0 },
+    concepts: { gap: 3.5, max: 10, dur: 1.2 }, kw: { every: 3.5, dur: 1.0 },
+    // imaginea pe fiecare idee: cartonaș peste filmare, fotografie reală pe jumătate de ecran,
+    // obiectul pe ecran plin. Omul rămâne în cadru cea mai mare parte; pe fiecare idee numită apare ceva nou.
+    lexicon: 'ai', visuals: { every: 0.5, card: 1.6, photo: 2.2, full: 1.1, fullGap: 7, again: 10 },
     endDur: 3.5, cta: 'Fă diagnosticul gratuit de 2 minute pe dirijorai.com', save: 'dirijorai.com',
   },
 };
@@ -40,9 +45,9 @@ const ORD = [
 const SKIP = new Set(['pas', 'pasul', 'este', 'e', 'lucru', 'lucrul', 'si', 'ca', 'sa', 'tau', 'ta', 'care', 'de', 'la', 'in', 'pe', 'cu']);
 const STOP = new Set(['care', 'pentru', 'despre', 'atunci', 'foarte', 'acesta', 'aceasta', 'pentru', 'fiindca', 'deoarece', 'doar', 'chiar', 'acum', 'dupa', 'inainte', 'atat', 'acolo', 'cand']);
 
-function matchConcept(n) {
-  for (const [k, c] of Object.entries(LEXICON)) {
-    if ((c.exact || []).some(e => n === e)) return k;
+function matchConcept(n, raw = '', lex = LEXICON) {
+  for (const [k, c] of Object.entries(lex)) {
+    if ((c.exact || []).some(e => e === e.toUpperCase() && /[A-Z]/.test(e) ? raw.replace(/[^\p{L}]/gu, '') === e : n === e)) return k;
     if ((c.match || []).some(m => m.length >= 4 && n.startsWith(m))) return k;
   }
   return null;
@@ -117,8 +122,33 @@ export function planScenes(presetId, T, words, sentences, opts = {}) {
       busy.push([s - 0.5, e + 0.5]); n++;
     }
   }
+  // imaginile pe idei (Dirijor): pe fiecare lucru numit, un cartonaș, o fotografie reală sau obiectul pe tot ecranul
+  if (P.visuals) {
+    const own = {};
+    Object.entries(opts.myWords || {}).forEach(([w, q]) => { const n = norm(w); if (n.length >= 3) own['my:' + n] = { match: n.length >= 4 ? [n] : [], exact: [n], icon: 'sparkles', label: w.charAt(0).toUpperCase() + w.slice(1), photo: q || w }; });
+    const V = P.visuals, LX = { ...own, ...(P.lexicon === 'ai' ? { ...LEXICON_AI, ...LEXICON } : LEXICON) };
+    const CYCLE = ['photo', 'card', 'photo', 'full', 'card', 'photo', 'card'];
+    let last = 3.0, lastFull = -99, ci = 0;
+    const seen = {};
+    for (const w of nw) {
+      const k = matchConcept(w.n, w.w, LX);
+      if (!k) continue;
+      const c = LX[k], s = w.t - 0.08;
+      if (s - last < V.every || (seen[k] && s - seen[k] < V.again)) continue;
+      let type = CYCLE[ci % CYCLE.length];
+      if (type === 'photo' && !c.photo) type = 'card';
+      if (type === 'full' && s - lastFull < V.fullGap) type = 'card';
+      const d = type === 'photo' ? V.photo : type === 'full' ? V.full : V.card;
+      if (!free(s, s + d) || s + d > T - ED - 0.3) continue;
+      const sc = { id: id(), type: type === 'full' ? 'concept' : type, start: s, end: s + d, icon: c.icon, label: c.label, key: k };
+      if (type === 'photo') sc.query = c.photo;
+      scenes.push(sc); busy.push([s - 0.2, s + d + 0.2]);
+      last = s + d; seen[k] = s; ci++;
+      if (type === 'full') lastFull = s;
+    }
+  }
   // tăietura pe obiect: lucrul numit pe tot ecranul, vocea continuă
-  {
+  if (!P.visuals) {
     let last = -99, n = 0;
     const lastSeen = {};
     for (const w of nw) {
@@ -173,7 +203,7 @@ function rr(ctx, x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 function icon(ctx, name, cx, cy, size, color, lw = 2) {
-  const paths = ICONS[name];
+  const paths = ICO[name];
   if (!paths) return;
   ctx.save();
   ctx.translate(cx - size / 2, cy - size / 2);
@@ -205,13 +235,14 @@ export function layoutAt(scenes, t) {
     if (t < s.start || t >= s.end) continue;
     if (s.type === 'steps' || s.type === 'concept' || s.type === 'end') return { mode: 'full', scene: s };
     if (s.type === 'fact') return { mode: 'split', scene: s };
+    if (s.type === 'photo' && s.mediaId) return { mode: 'split', scene: s };
     if (s.type === 'kw') return { mode: 'kw', scene: s };
   }
   return null;
 }
 
 // Fundalul și conținutul scenelor mari. drawMain(x,y,w,h,round) desenează filmarea în zona dată.
-export function drawBigScene(ctx, W, H, t, presetId, L, drawMain) {
+export function drawBigScene(ctx, W, H, t, presetId, L, drawMain, getImg = () => null) {
   const P = PRESETS[presetId] || PRESETS.reset;
   const C = P.colors, s = L.scene, u = Math.min(W, H * 0.5625);
   const a = Math.min(appear(t, s.start, 0.3), clamp((s.end - t) / 0.25, 0, 1));
@@ -251,6 +282,38 @@ export function drawBigScene(ctx, W, H, t, presetId, L, drawMain) {
     ctx.restore();
     const lw = Math.min(W * 0.86, ctx.measureText(s.label).width) * appear(t, s.start + 0.1, 0.35);
     ctx.fillStyle = C.strong; ctx.fillRect(W / 2 - lw / 2, H * 0.45 + fs * 0.62, lw, u * 0.018);
+    ctx.restore();
+    return;
+  }
+  if (s.type === 'photo') {
+    // sus fotografia reală (cu o apropiere lentă), jos fața; eticheta stă pe linia dintre ele
+    drawMain(0, H / 2, W, H / 2);
+    const img = getImg(s.mediaId);
+    ctx.globalAlpha = a;
+    if (img) {
+      const p = clamp((t - s.start) / (s.end - s.start), 0, 1), z = 1.04 + 0.08 * p;
+      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+      const sc = Math.max(W / iw, (H / 2) / ih) * z;
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H / 2); ctx.clip();
+      ctx.drawImage(img, W / 2 - iw * sc / 2 + (p - 0.5) * u * 0.03, H / 4 - ih * sc / 2, iw * sc, ih * sc);
+      ctx.restore();
+    } else { ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H / 2); }
+    ctx.fillStyle = C.strong; ctx.fillRect(0, H / 2 - u * 0.004, W * appear(t, s.start, 0.5), u * 0.008);
+    if (s.label) {
+      const p = appear(t, s.start + 0.1, 0.35);
+      ctx.font = FONT(800, u * 0.06); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(s.label).width + u * 0.08, th = u * 0.09;
+      ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(0.8 + 0.2 * p, 0.8 + 0.2 * p); ctx.globalAlpha = a * p;
+      ctx.fillStyle = C.text; rr(ctx, -tw / 2, -th / 2, tw, th, th / 2); ctx.fill();
+      ctx.fillStyle = '#FFFFFF'; ctx.fillText(s.label, 0, u * 0.003);
+      ctx.restore();
+    }
+    if (s.credit) {
+      ctx.globalAlpha = a * 0.8; ctx.font = FONT(500, u * 0.02); ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+      ctx.fillStyle = 'rgba(0,0,0,.45)'; const cw = ctx.measureText(s.credit).width + u * 0.02;
+      ctx.fillRect(W - cw - u * 0.01, H / 2 - u * 0.05, cw, u * 0.03);
+      ctx.fillStyle = '#FFFFFF'; ctx.fillText(s.credit, W - u * 0.02, H / 2 - u * 0.023);
+    }
     ctx.restore();
     return;
   }
@@ -335,6 +398,24 @@ export function drawSmallScenes(ctx, W, H, t, presetId, scenes, T, big) {
         ctx.fillStyle = C.bg; rr(ctx, W * 0.06, u * 0.04, tw, u * 0.06, u * 0.03); ctx.fill();
         ctx.fillStyle = C.strong; ctx.fillText(cur.label, W * 0.06 + u * 0.025, u * 0.07);
       }
+    }
+    if ((s.type === 'card' || (s.type === 'photo' && !s.mediaId)) && !big) {
+      // cartonașul: sare în cadru sus, cu iconița și numele ideii; omul rămâne pe ecran
+      const p = clamp((t - s.start) / 0.45, 0, 1), out = clamp((s.end - t) / 0.25, 0, 1);
+      const spring = p >= 1 ? 1 : 1 - Math.cos(p * Math.PI * 2.2) * Math.exp(-p * 5.5);
+      const sc = (0.55 + 0.45 * spring) * (0.9 + 0.1 * out);
+      ctx.globalAlpha = Math.min(1, p * 3) * out;
+      ctx.font = FONT(800, u * 0.062);
+      const tw = ctx.measureText(s.label).width, bw = tw + u * 0.25, bh = u * 0.15;
+      const float = Math.sin((t - s.start) * 2.4) * u * 0.006;
+      ctx.translate(W / 2, H * 0.24 + float); ctx.scale(sc, sc); ctx.rotate(-0.025 * (1 - spring));
+      ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = u * 0.04; ctx.shadowOffsetY = u * 0.01;
+      ctx.fillStyle = C.bg; rr(ctx, -bw / 2, -bh / 2, bw, bh, u * 0.035); ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = C.strong; ctx.beginPath(); ctx.arc(-bw / 2 + u * 0.085, 0, u * 0.05, 0, Math.PI * 2); ctx.fill();
+      icon(ctx, s.icon, -bw / 2 + u * 0.085, 0, u * 0.058, '#FFFFFF', 2.2);
+      ctx.fillStyle = C.text; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(s.label, -bw / 2 + u * 0.16, u * 0.004);
     }
     if (s.type === 'metaphor' && !big) {
       const k = Math.min(s.icons.length - 1, Math.floor((t - s.start) / (s.end - s.start) * s.icons.length));
