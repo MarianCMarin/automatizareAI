@@ -13,14 +13,16 @@ export const PRESETS = {
     concepts: { gap: 5, max: 5, dur: 1.2 },
     endDur: 3.5, cta: 'Trimite-l unei prietene care are nevoie să audă asta', save: 'Salvează',
   },
+  // Rețeta de bază Dirijor: ce a mers pe ambele proiecte (tăieturi strânse, dublele, punch-in alternat,
+  // scene pe cuvintele rostite, cuvântul uriaș, subtitrare cinetică cuvânt cu cuvânt), în culorile Dirijor.
   dirijor: {
     name: 'Dirijor · Marian',
     colors: { bg: '#FFFFFF', text: '#0F4C4A', accent: '#CFE7DF', strong: '#FF6B4A', onStrong: '#FFFFFF' },
-    caption: { color: '#FFFFFF', spoken: '#FF6B4A', kwBg: '#0F4C4A', kwColor: '#FFFFFF', y: 0.62, maxWords: 4 },
+    caption: { color: '#FFFFFF', spoken: '#FF6B4A', kwBg: '#0F4C4A', kwColor: '#FFFFFF', y: 0.64, maxWords: 4, kinetic: true },
     zooms: [[1.0, 1.06], [1.14, 1.1]],
-    maxShot: 3, pace: 'normal', music: 0.25, look: 'clar',
+    maxShot: 3.5, pace: 'rapid', music: 0.25, look: 'clar',
     progress: true, chapters: false, metaphor: false, steps: true, facts: true,
-    concepts: { gap: 3, max: 10, dur: 1.2 },
+    concepts: { gap: 3.5, max: 10, dur: 1.2 }, kw: { every: 4.5, dur: 1.0 },
     endDur: 3.5, cta: 'Fă diagnosticul gratuit de 2 minute pe dirijorai.com', save: 'dirijorai.com',
   },
 };
@@ -130,6 +132,20 @@ export function planScenes(presetId, T, words, sentences, opts = {}) {
       busy.push([s - 0.3, e + 0.3]); last = s; lastSeen[k] = s; n++;
     }
   }
+  // cuvântul uriaș: ca nimic să nu stea pe loc, în golurile lungi dintre scene apare cuvântul-cheie al frazei
+  if (P.kw) {
+    const ends = () => busy.map(b => b[1]).sort((x, y) => x - y);
+    for (const se of sentences) {
+      const ws = nw.filter(w => w.t >= se.s - 0.05 && w.t < se.e);
+      const ki = keywordIndex(ws.map(w => w.w));
+      if (ki < 0) continue;
+      const w = ws[ki], st = w.t - 0.05, en = st + P.kw.dur;
+      const lastEnd = Math.max(3.2, ...ends().filter(e => e <= st));
+      if (st - lastEnd < P.kw.every || !free(st, en) || en > T - ED - 0.3) continue;
+      scenes.push({ id: id(), type: 'kw', start: st, end: en, label: w.w.replace(/[.,!?;:„"”]/g, '').toUpperCase() });
+      busy.push([st - 0.2, en + 0.2]);
+    }
+  }
   // capitolele, pe monolog fără pași
   if (P.chapters && T >= 38 && !stepsScene && sentences.length >= 3) {
     const near = x => sentences.reduce((b, se) => Math.abs(se.s - x) < Math.abs(b - x) ? se.s : b, x);
@@ -189,6 +205,7 @@ export function layoutAt(scenes, t) {
     if (t < s.start || t >= s.end) continue;
     if (s.type === 'steps' || s.type === 'concept' || s.type === 'end') return { mode: 'full', scene: s };
     if (s.type === 'fact') return { mode: 'split', scene: s };
+    if (s.type === 'kw') return { mode: 'kw', scene: s };
   }
   return null;
 }
@@ -216,6 +233,24 @@ export function drawBigScene(ctx, W, H, t, presetId, L, drawMain) {
       ctx.strokeStyle = C.accent; ctx.lineWidth = u * 0.005; rr(ctx, W / 2 - tw / 2, H * 0.76 - u * 0.04, tw, u * 0.08, u * 0.04); ctx.stroke();
       ctx.fillStyle = C.accent; ctx.fillText(s.save, W / 2, H * 0.76);
     }
+    ctx.restore();
+    return;
+  }
+  if (s.type === 'kw') {
+    // filmarea rămâne, întunecată în culoarea brandului; cuvântul uriaș intră peste ea
+    ctx.globalAlpha = 0.78 * a; ctx.fillStyle = C.text; ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = a;
+    const p = appear(t, s.start, 0.25), sc = 1.25 - 0.25 * p;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    let fs = u * 0.2;
+    ctx.font = FONT(900, fs);
+    const tw = ctx.measureText(s.label).width;
+    if (tw > W * 0.86) { fs *= W * 0.86 / tw; ctx.font = FONT(900, fs); }
+    ctx.save(); ctx.translate(W / 2, H * 0.45); ctx.scale(sc, sc);
+    ctx.fillStyle = '#FFFFFF'; ctx.fillText(s.label, 0, 0);
+    ctx.restore();
+    const lw = Math.min(W * 0.86, ctx.measureText(s.label).width) * appear(t, s.start + 0.1, 0.35);
+    ctx.fillStyle = C.strong; ctx.fillRect(W / 2 - lw / 2, H * 0.45 + fs * 0.62, lw, u * 0.018);
     ctx.restore();
     return;
   }

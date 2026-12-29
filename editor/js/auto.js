@@ -197,15 +197,55 @@ function captionGroups(chunk, maxWords = 4) {
 
 // ---------- Regizorul ----------
 // items: [{media, analysis:{segments, ratio, transcript}}]
-// Reluările: două fraze la rând care încep la fel = aceeași idee spusă de două ori; rămâne ultima variantă.
-function retakeRanges(tr) {
-  const key = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(Boolean);
-  const out = [];
-  for (let i = 0; i + 1 < (tr || []).length; i++) {
-    const a = key(tr[i].text), b = key(tr[i + 1].text);
-    if (a.length >= 2 && b.length >= 2 && a.slice(0, 3).join(' ') === b.slice(0, 3).join(' ') && tr[i + 1].s - tr[i].s < 20) out.push([tr[i].s, tr[i + 1].s]);
-    if (!a.length || /^(a+|ă+|î+|m+|e+|hm+|ăă+|mhm)$/.test(a.join(''))) out.push([tr[i].s, tr[i].e]);
+// Dublele: aceeași frază spusă de mai multe ori (2, 3, 4 duble). Se compară fraza întreagă, nu doar
+// începutul. Implicit rămâne ULTIMA dublă; celelalte se scot cu tot ce e între ele, ca dublele să se lege fără pauză.
+const key = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+function overlap(a, b) {
+  const m = new Map();
+  b.forEach(w => m.set(w, (m.get(w) || 0) + 1));
+  let c = 0;
+  a.forEach(w => { const k = m.get(w); if (k) { c++; m.set(w, k - 1); } });
+  return c;
+}
+const FILLER = /^(a+|ă+|î+|m+|e+|hm+|mhm|deci|bun|gata|stai|stop)$/;
+export function findTakes(tr, mediaId) {
+  tr = tr || [];
+  const n = tr.length, next = new Array(n).fill(-1), prev = new Array(n).fill(-1);
+  for (let i = 0; i < n; i++) {
+    const A = key(tr[i].text);
+    if (A.length < 3) continue;
+    for (let j = i + 1; j < n; j++) {
+      if (tr[j].s - tr[i].e > 45) break;
+      if (prev[j] >= 0) continue;
+      const B = key(tr[j].text);
+      if (B.length < 3) continue;
+      const c = overlap(A, B);
+      const sameStart = A.slice(0, 3).join(' ') === B.slice(0, 3).join(' ');
+      const similar = c >= 3 && c / A.length >= 0.6 && c / B.length >= 0.35;
+      if (similar || sameStart) { next[i] = j; prev[j] = i; break; }
+    }
   }
+  const groups = [];
+  for (let i = 0; i < n; i++) {
+    if (prev[i] >= 0 || next[i] < 0) continue;
+    const idx = [];
+    for (let k = i; k >= 0; k = next[k]) idx.push(k);
+    groups.push({ key: mediaId + ':' + Math.round(tr[i].s * 10), items: idx.map(k => ({ mediaId, s: tr[k].s, e: tr[k].e, text: tr[k].text, cutTo: tr[k + 1] ? tr[k + 1].s : tr[k].e })) });
+  }
+  return groups;
+}
+function takeRanges(tr, groups, choice = {}) {
+  const out = [];
+  for (const g of groups) {
+    const keep = choice[g.key] ?? g.items.length - 1;
+    g.keep = keep;
+    g.items.forEach((it, k) => {
+      if (k === keep) return;
+      // scoatem dubla și tot ce e după ea până la fraza următoare (respirații, „stai, o iau de la capăt”)
+      out.push([it.s, k < keep || k === g.items.length - 1 ? it.cutTo : it.e]);
+    });
+  }
+  for (const c of tr || []) if (key(c.text).every(w => FILLER.test(w))) out.push([c.s, c.e]);
   return out;
 }
 function subtract(segs, ranges) {
@@ -227,7 +267,7 @@ export function direct({ items, music, musicBeats, options, timeline }) {
   const pace = P ? P.pace : (options.pace || 'normal');
   const maxShot = P ? P.maxShot : { calm: 7, normal: 4.5, rapid: 3 }[pace];
   const maxWords = P ? P.caption.maxWords : 4;
-  const retakes = [];
+  const takes = [];
   const talking = items.filter(it => it.media.type === 'video' && it.analysis && it.analysis.ratio > 0.3 && it.analysis.segments.length);
   const visuals = items.filter(it => !talking.includes(it));
   const clips = [], overlays = [], texts = [], words = [], sentences = [];
@@ -238,8 +278,9 @@ export function direct({ items, music, musicBeats, options, timeline }) {
     let zi = 0;
     for (const it of talking) {
       const segs = [];
-      const rr = retakeRanges(it.analysis.transcript);
-      retakes.push(...rr);
+      const groups = findTakes(it.analysis.transcript, it.media.id);
+      const rr = takeRanges(it.analysis.transcript, groups, options.takeChoice);
+      takes.push(...groups);
       for (const [s, e] of subtract(it.analysis.segments, rr)) {
         // planurile lungi se rup în două-trei cadre cu încadrare diferită
         const n = Math.max(1, Math.round((e - s) / maxShot));
@@ -327,7 +368,7 @@ export function direct({ items, music, musicBeats, options, timeline }) {
 
   const musicCfg = music ? { mediaId: music.id, volume: P ? P.music : (mode === 'talking' ? 0.14 : 0.9), offset: 0 } : null;
   sentences.sort((a, b) => a.s - b.s); words.sort((a, b) => a.t - b.t);
-  return { mode, clips, overlays, texts, words, sentences, retakes: retakes.length, music: musicCfg, look: P ? P.look : (mode === 'talking' ? 'clar' : 'vivid') };
+  return { mode, clips, overlays, texts, words, sentences, takes, music: musicCfg, look: P ? P.look : (mode === 'talking' ? 'clar' : 'vivid') };
 }
 
 // ---------- Corecturi învățate ----------
