@@ -27,7 +27,7 @@ export const PRESETS = {
     concepts: { gap: 3.5, max: 10, dur: 1.2 }, kw: { every: 3.5, dur: 1.0 },
     // imaginea pe fiecare idee: cartonaș peste filmare, fotografie reală pe jumătate de ecran,
     // obiectul pe ecran plin. Omul rămâne în cadru cea mai mare parte; pe fiecare idee numită apare ceva nou.
-    stepsStyle: 'coins', kwStyle: 'pill', conceptStyle: 'flow', phone: { every: 13, dur: 2.2 },
+    stepsStyle: 'coins', kwStyle: 'pill', conceptStyle: 'flow', phone: { every: 13, dur: 2.2 }, fill: { every: 3.0 },
     lexicon: 'ai', visuals: { every: 0.5, card: 1.6, photo: 2.2, full: 1.1, fullGap: 7, again: 10 },
     endDur: 3.5, cta: 'Fă diagnosticul gratuit de 2 minute pe dirijorai.com', save: 'dirijorai.com',
   },
@@ -185,6 +185,45 @@ export function planScenes(presetId, T, words, sentences, opts = {}) {
       if (st - last < P.phone.every || en - st < 1.4 || !free(st - 0.1, en + 0.1) || en > T - ED - 0.3) continue;
       scenes.push({ id: id(), type: 'phone', start: st, end: en });
       busy.push([st - 0.3, en + 0.3]); last = en;
+    }
+  }
+  // nimic nu stă pe loc mai mult de 3 s: unde nu s-a numit nimic, aleg singur ce arăt, prin rotație,
+  // ca să nu iasă același șablon: replica într-un balon, cuvântul în capsulă, telefonul, cuvântul uriaș
+  if (P.fill) {
+    const VT = new Set(['card', 'photo', 'concept', 'fact', 'steps', 'kw', 'phone', 'quote']);
+    const ROT = ['quote', 'kw', 'quote', 'phone', 'quote', 'kw'];
+    const DUR = { quote: 1.9, kw: 1.1, phone: 1.8 };
+    const every = P.fill.every, stop = T - ED - 0.4;
+    let r = 0, t = 3.2, lastStart = 3.2 - every + 0.6, guard = 0;
+    while (t < stop && guard++ < 400) {
+      const ev = scenes.filter(x => VT.has(x.type)).sort((a, b) => a.start - b.start);
+      const on = ev.find(x => x.start <= t + 0.01 && x.end > t);
+      if (on) { lastStart = on.start; t = on.end; continue; }
+      const nx = ev.find(x => x.start > t);
+      const ns = nx ? nx.start : stop;
+      if (ns - lastStart <= every + 0.3) { t = ns; if (!nx) break; continue; }
+      const target = Math.max(t + 0.25, lastStart + every - 0.4);
+      const cand = nw.filter(w => w.t >= target - 0.3 && w.t <= target + 1.0 && w.t + 1.0 < ns && w.n.length >= 3 && !SKIP.has(w.n));
+      if (!cand.length) { lastStart = Math.min(target, ns) - every + 0.5; t = Math.min(target + 0.5, ns); if (t >= ns && !nx) break; continue; }
+      const pool = cand.filter(x => !/[-']/.test(x.n)), use = pool.length ? pool : cand;
+      const ki = keywordIndex(use.map(x => x.w));
+      const w = ki >= 0 ? use[ki] : use.sort((a, b) => b.n.length - a.n.length)[0];
+      let type = ROT[r % ROT.length];
+      if (type === 'phone' && scenes.some(x => x.type === 'phone' && Math.abs(x.start - w.t) < 10)) type = 'quote';
+      const se = sentences.find(x => w.t >= x.s - 0.05 && w.t <= x.e + 0.05);
+      if (type === 'phone' && (!P.phone)) type = 'quote';
+      let d = Math.min(DUR[type], ns - 0.2 - (w.t - 0.05));
+      if (d < 0.8) { t = ns; continue; }
+      const st = w.t - 0.05, sc = { id: id(), type, start: st, end: st + d, fill: true };
+      const clean = x => x.replace(/[.,!?;:„"”()]/g, '');
+      if (type === 'kw') sc.label = clean(w.w).toUpperCase();
+      if (type === 'quote') {
+        const ws = se ? nw.filter(x => x.t >= w.t - 1.2 && x.t <= se.e + 0.05) : [w];
+        const i0 = Math.max(0, ws.indexOf(w) - 2), seg = ws.slice(i0, i0 + 6);
+        sc.text = seg.map(x => clean(x.w)).join(' '); sc.key = clean(w.w); sc.label = clean(w.w);
+      }
+      scenes.push(sc); busy.push([st - 0.1, st + d + 0.1]);
+      lastStart = st; t = st + d; r++;
     }
   }
   // capitolele, pe monolog fără pași
@@ -467,6 +506,23 @@ export function drawSmallScenes(ctx, W, H, t, presetId, scenes, T, big) {
         ctx.fillStyle = C.bg; rr(ctx, W * 0.06, u * 0.04, tw, u * 0.06, u * 0.03); ctx.fill();
         ctx.fillStyle = C.strong; ctx.fillText(cur.label, W * 0.06 + u * 0.025, u * 0.07);
       }
+    }
+    if (s.type === 'quote' && !big) {
+      // replica într-un balon alb deasupra capului, cuvântul important colorat
+      const p = clamp((t - s.start) / 0.3, 0, 1), sp = p >= 1 ? 1 : 1 - Math.cos(p * Math.PI * 2) * Math.exp(-p * 6);
+      const out = clamp((s.end - t) / 0.2, 0, 1);
+      ctx.globalAlpha = Math.min(1, p * 3) * out;
+      ctx.font = FONT(800, u * 0.05);
+      const words = s.text.split(' '), sw = ctx.measureText(' ').width, wl = words.map(x => ctx.measureText(x).width);
+      const tw = wl.reduce((a, b) => a + b, 0) + sw * (words.length - 1), bw = Math.min(W * 0.9, tw + u * 0.08), bh = u * 0.09, cx = W / 2, cy = H * 0.15;
+      const sc = Math.min(1, (W * 0.9 - u * 0.08) / tw);
+      ctx.translate(cx, cy); ctx.scale(sp, sp);
+      ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = u * 0.03; ctx.fillStyle = '#FFFFFF';
+      rr(ctx, -bw / 2, -bh / 2, bw, bh, u * 0.02); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-u * 0.025, bh / 2 - 1); ctx.lineTo(0, bh / 2 + u * 0.03); ctx.lineTo(u * 0.025, bh / 2 - 1); ctx.fill(); ctx.shadowColor = 'transparent';
+      ctx.scale(sc, sc); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      let x = -tw / 2;
+      words.forEach((wd, i) => { ctx.fillStyle = wd === s.key ? C.strong : C.text; ctx.fillText(wd, x, u * 0.003); x += wl[i] + sw; });
     }
     if (s.type === 'steps' && P.stepsStyle === 'coins' && !big) {
       // monedele numerotate care sar peste vorbitor, pe rând, când spui pașii

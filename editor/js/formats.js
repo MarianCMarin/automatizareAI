@@ -4,8 +4,10 @@
 import { PRESETS, draw, keywordIndex } from './styles.js';
 const { ease, clamp, FONT, SERIF, rr, icon, wrap, appear, countUp } = draw;
 
-export const FORMATS = { clasic: 'Clasic (tu pe tot ecranul)', studio: 'Studio (sus ilustrația, jos tu)', panou: 'Panou (fraza sus, panoul ideii, tu jos)', lista: 'Listă (tu în cadru, ideile numerotate)' };
-const VIS = ['card', 'photo', 'concept', 'fact', 'steps', 'kw'];
+export const FORMATS = { film: 'Film (regia de pe laptop)', clasic: 'Clasic (tu pe tot ecranul)', studio: 'Studio (sus ilustrația, jos tu)', panou: 'Panou (fraza sus, panoul ideii, tu jos)', lista: 'Listă (tu în cadru, ideile numerotate)' };
+// fundalul Dirijor rămâne mereu petrol (regia de pe laptop, 15.12: maroul iese din brand); variază doar tonul, cald sau rece
+const PETROL = ['#0B2A29', '#0A2430', '#12302A', '#0D2B33', '#152A26'];
+const VIS = ['card', 'photo', 'concept', 'fact', 'steps', 'kw', 'quote', 'phone'];
 
 function dots(ctx, W, H, y0, y1, color, step) {
   ctx.fillStyle = color;
@@ -69,11 +71,11 @@ function stage(ctx, s, t, cx, cy, box, u, C, getImg, onDark, sentence) {
       ctx.fillStyle = act ? '#FFFFFF' : fg; ctx.font = FONT(800, u * 0.04); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), x0, y + u * 0.003);
       ctx.textAlign = 'left'; ctx.font = FONT(act ? 800 : 600, u * 0.05); ctx.globalAlpha = a * q * (act ? 1 : 0.6); ctx.fillStyle = fg; ctx.fillText(it.label, x0 + u * 0.07, y, box * 1.3);
     });
-  } else if (s && s.type === 'kw') {
+  } else if (s && (s.type === 'kw' || s.type === 'quote')) {
     ctx.translate(cx, cy); ctx.scale(0.6 + 0.4 * spring, 0.6 + 0.4 * spring);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = fg;
-    let fs = box * 0.3; ctx.font = FONT(800, fs); while (ctx.measureText(s.label).width > box * 1.5 && fs > 10) { fs *= 0.9; ctx.font = FONT(800, fs); }
-    ctx.fillText(s.label, 0, 0); ctx.fillStyle = C.strong; rr(ctx, -box * 0.3, fs * 0.6, box * 0.6 * appear(t, s.start + 0.15, 0.4), u * 0.01, u * 0.005); ctx.fill();
+    let fs = box * 0.3; ctx.font = FONT(800, fs); while (ctx.measureText(s.label.toUpperCase()).width > box * 1.5 && fs > 10) { fs *= 0.9; ctx.font = FONT(800, fs); }
+    ctx.fillText(s.label.toUpperCase(), 0, 0); ctx.fillStyle = C.strong; rr(ctx, -box * 0.3, fs * 0.6, box * 0.6 * appear(t, s.start + 0.15, 0.4), u * 0.01, u * 0.005); ctx.fill();
   } else if (s) {
     // cartonaș / obiect: dala cu iconița, care sare în cadru, și numele ideii dedesubt
     const bob = Math.sin((t - s.start) * 3) * u * 0.008;
@@ -103,13 +105,14 @@ function stage(ctx, s, t, cx, cy, box, u, C, getImg, onDark, sentence) {
 
 export function drawFormat(ctx, W, H, t, presetId, fmt, d) {
   const P = PRESETS[presetId] || PRESETS.dirijor, C = P.colors, u = Math.min(W, H * 0.5625);
-  const s = activeVisual(d.scenes, t), w = spoken(d.words, t);
+  let s = activeVisual(d.scenes, t); if (s && s.type === 'phone') s = null;
+  const w = spoken(d.words, t);
   const sentence = (d.sentences || []).find(x => t >= x.s && t < x.e + 0.3);
   if (sentence) sentence.said = (d.words || []).filter(x => x.t >= sentence.s - 0.05 && x.t <= t && x.t <= sentence.e + 0.05).map(x => x.w).join(' ');
   if (fmt === 'panou') return panou(ctx, W, H, t, u, C, d, s, w, sentence);
   if (fmt === 'studio') {
     // altă lume la fiecare idee (petrol, roșu închis, chihlimbar, bleumarin, violet), ca să nu iasă un șablon repetat
-    const WORLDS = ['#0B2A29', '#3A1016', '#3A2608', '#0E1B3A', '#26113A'];
+    const WORLDS = PETROL;
     const vis = (d.scenes || []).filter(x => VIS.includes(x.type)).sort((a, b) => a.start - b.start);
     let wi = 0; vis.forEach((x, i) => { if (t >= x.start) wi = i + 1; });
     const prevC = WORLDS[Math.max(0, wi - 1) % WORLDS.length], curC = WORLDS[wi % WORLDS.length];
@@ -182,7 +185,7 @@ function panou(ctx, W, H, t, u, C, d, s, w, sentence) {
   ctx.strokeStyle = 'rgba(15,76,74,.07)'; ctx.lineWidth = 1;
   for (let x = 0; x < W; x += u * 0.045) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y < H; y += u * 0.045) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-  const ideas = (d.scenes || []).filter(x => VIS.includes(x.type)).sort((a, b) => a.start - b.start);
+  const ideas = (d.scenes || []).filter(x => VIS.includes(x.type) && x.type !== 'phone').sort((a, b) => a.start - b.start);
   let idx = -1; ideas.forEach((x, i) => { if (t >= x.start - 0.05) idx = i; });
   const cur = idx >= 0 ? ideas[idx] : null;
   // jos: vorbitorul, într-un cadru rotunjit cu contur petrol
@@ -238,7 +241,7 @@ function panou(ctx, W, H, t, u, C, d, s, w, sentence) {
   const ix = px + pw / 2, iy = py + ph * 0.62, ib = Math.min(pw * 0.42, ph * 0.62);
   ctx.save(); ctx.beginPath(); rr(ctx, px, py + u * 0.17, pw, ph - u * 0.17, u * 0.04); ctx.clip();
   if (cur && cur.type === 'photo' && cur.mediaId && d.getImg(cur.mediaId)) stage(ctx, cur, t, ix, iy, ib * 0.9, u, C, d.getImg, false, null);
-  else if (cur && ['steps', 'fact', 'kw'].includes(cur.type)) stage(ctx, cur, t, ix, iy, ib, u, C, d.getImg, false, null);
+  else if (cur && ['steps', 'fact', 'kw', 'quote'].includes(cur.type)) stage(ctx, cur, t, ix, iy, ib, u, C, d.getImg, false, null);
   else {
     // casetele: fraza spusă se scrie în panou, ca un text pe care îl compune un asistent
     ctx.fillStyle = '#F6F1EA'; rr(ctx, px + u * 0.04, py + u * 0.18, pw - u * 0.08, ph - u * 0.22, u * 0.03); ctx.fill();
@@ -248,4 +251,153 @@ function panou(ctx, W, H, t, u, C, d, s, w, sentence) {
     lines.forEach((l, i) => ctx.fillText(l + (i === lines.length - 1 && Math.floor(t * 2.5) % 2 ? '|' : ''), px + u * 0.08, py + u * 0.25 + i * u * 0.065));
   }
   ctx.restore();
+}
+
+// ---------- FILM: regia aprobată pe laptop (RESET stil v3 și VSL Dirijor) ----------
+// Trei stări ale vorbitorului, schimbate la 2-3 s, niciodată aceeași de două ori la rând:
+//  PLIN  = tu pe tot ecranul, cu o apropiere lentă și un mic „punch" la început;
+//  SPLIT = de sus coboară cartonașul cu ideea, cu o linie coral la cusătură și cuvântul mare pe ea; tu rămâi jos;
+//  GONE  = tu ieși din cadru în jos, ecranul e al ideii (fundal petrol, cuvântul mare sus).
+const eIO = x => { x = clamp(x, 0, 1); return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+const eOut = x => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+const beatCache = new WeakMap();
+export function filmBeats(scenes) {
+  if (beatCache.has(scenes)) return beatCache.get(scenes);
+  const vis = (scenes || []).filter(x => VIS.includes(x.type)).sort((a, b) => a.start - b.start);
+  const out = []; let last = 'FULL', nGone = 0;
+  vis.forEach((s, i) => {
+    let mode;
+    if (s.type === 'phone') mode = 'OWN';
+    else if (s.type === 'concept') mode = 'OWN';
+    else if (s.type === 'steps') mode = 'SPLIT';
+    else if (s.type === 'quote' || s.type === 'fact') mode = 'GONE';
+    else mode = nGone <= i / 2 ? 'GONE' : 'SPLIT';
+    // nu de două ori la rând aceeași stare, dacă ideile se lipesc una de alta
+    const prev = out[out.length - 1];
+    if (prev && prev.end > s.start - 0.15 && prev.mode === mode && mode !== 'OWN') mode = mode === 'GONE' ? 'SPLIT' : 'GONE';
+    if (mode === 'GONE') nGone++;
+    out.push({ s, mode, start: s.start, end: s.end, world: PETROL[i % PETROL.length], warm: i % 2 === 0 });
+    last = mode;
+  });
+  beatCache.set(scenes, out);
+  return out;
+}
+const wordTime = (words, s) => {
+  const k = String(s.key || s.label || '').toLowerCase().split(/\s+/)[0];
+  const hit = k && (words || []).find(w => w.t >= s.start - 0.3 && w.t < s.end && clean(w.w).toLowerCase().startsWith(k.slice(0, Math.max(3, k.length - 2))));
+  return hit ? hit.t : s.start + 0.25;
+};
+function bigWord(ctx, W, text, y, u, t, t0, color, maxW) {
+  if (!text) return;
+  const q = eOut((t - t0) / 0.3); if (q <= 0) return;
+  ctx.save(); ctx.globalAlpha = q; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let fs = u * 0.2; ctx.font = FONT(900, fs);
+  while (ctx.measureText(text).width > maxW && fs > 10) { fs *= 0.92; ctx.font = FONT(900, fs); }
+  ctx.translate(W / 2, y + (1 - q) * u * 0.05); ctx.scale(1.15 - 0.15 * q, 1.15 - 0.15 * q);
+  ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = u * 0.04; ctx.shadowOffsetY = u * 0.012;
+  ctx.fillStyle = color; ctx.fillText(text, 0, 0); ctx.restore();
+}
+function worldBg(ctx, x, y, w, h, b, u) {
+  ctx.fillStyle = b.world; ctx.fillRect(x, y, w, h);
+  // lumina capitolului: veioză caldă sau reflector rece, fundalul rămâne petrol
+  const g = ctx.createRadialGradient(x + w * (b.warm ? 0.3 : 0.7), y + h * 0.25, 0, x + w * 0.5, y + h * 0.4, Math.max(w, h) * 0.8);
+  g.addColorStop(0, b.warm ? 'rgba(255,170,110,.20)' : 'rgba(140,220,230,.16)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  dots(ctx, x + w, y + h, y, y + h, 'rgba(255,255,255,.06)', u * 0.045);
+}
+// starea la momentul t: cât de jos e vorbitorul (0 = normal, 1 = ieșit), cât a coborât cartonașul (0..1), apropierea
+function stateAt(beats, t) {
+  let cur = null, prev = null;
+  for (const b of beats) { if (t >= b.start - 0.07 && t < b.end) cur = b; if (b.end <= t + 0.001) prev = b; }
+  const gone = b => b && b.mode === 'GONE' ? 1 : 0, split = b => b && b.mode === 'SPLIT' ? 1 : 0;
+  let off, card;
+  if (cur) {
+    const k = eIO((t - (cur.start - 0.07)) / 0.44);
+    const from = prev && cur.start - prev.end < 0.2 ? prev : null;
+    off = gone(from) + (gone(cur) - gone(from)) * k; card = split(from) + (split(cur) - split(from)) * eOut((t - (cur.start - 0.05)) / 0.5);
+  } else {
+    off = prev ? gone(prev) * (1 - eIO((t - prev.end) / 0.4)) : 0;
+    card = prev ? split(prev) * (1 - eIO((t - prev.end) / 0.38)) : 0;
+  }
+  return { cur, prev, off, card };
+}
+export function drawFilm(ctx, W, H, t, presetId, d) {
+  const P = PRESETS[presetId] || PRESETS.dirijor, C = P.colors, u = Math.min(W, H * 0.5625);
+  const beats = filmBeats(d.scenes);
+  const st = stateAt(beats, t), b = st.cur && st.cur.mode !== 'OWN' ? st.cur : (st.prev && st.prev.mode !== 'OWN' && t - st.prev.end < 0.5 ? st.prev : null);
+  const s = b ? b.s : null;
+  // 1. în spate: lumea ideii (vizibilă când tu ieși din cadru)
+  if (st.off > 0.001 && b) {
+    worldBg(ctx, 0, 0, W, H, b, u);
+    if (s.type === 'quote') {
+      // fraza ta, scrisă mare, cu cuvântul-cheie în coral
+      const ws = String(s.text || s.label || '').split(/\s+/).filter(Boolean);
+      ctx.save(); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const fs = u * (ws.length > 4 ? 0.1 : 0.13); const lh = fs * 1.12;
+      const lines = []; let line = [], lw = 0; ctx.font = FONT(900, fs);
+      for (const w of ws) { const ww = ctx.measureText(w.toUpperCase() + ' ').width; if (lw + ww > W * 0.84 && line.length) { lines.push(line); line = []; lw = 0; } line.push(w); lw += ww; }
+      if (line.length) lines.push(line);
+      const y0 = H * 0.42 - (lines.length - 1) * lh / 2; let wi = 0;
+      lines.forEach((ln, li) => {
+        ctx.font = FONT(900, fs); const tw = ln.reduce((a, w) => a + ctx.measureText(w.toUpperCase() + ' ').width, 0); let x = (W - tw) / 2;
+        for (const w of ln) {
+          const q = eOut((t - (s.start + 0.12 * wi++)) / 0.25); const isK = s.key && clean(w).toLowerCase() === String(s.key).toLowerCase();
+          ctx.globalAlpha = q; ctx.fillStyle = isK ? C.strong : '#FFFFFF'; ctx.fillText(w.toUpperCase(), x, y0 + li * lh + (1 - q) * u * 0.03);
+          if (isK) { ctx.fillStyle = C.strong; ctx.fillRect(x, y0 + li * lh + fs * 0.55, ctx.measureText(w.toUpperCase()).width * q, u * 0.01); }
+          x += ctx.measureText(w.toUpperCase() + ' ').width;
+        }
+      });
+      ctx.restore();
+    } else {
+      stage(ctx, s, t, W / 2, H * 0.5, W * 0.62, u, C, d.getImg, true, null);
+      if (s.type !== 'kw') bigWord(ctx, W, String(s.key || s.label || '').toUpperCase(), H * 0.17, u, t, wordTime(d.words, s), '#F6F1EB', W * 0.9);
+    }
+  }
+  // 2. tu: apropiere lentă în PLIN, coborât sub cartonaș în SPLIT, ieșit în jos în GONE
+  if (st.off < 0.999) {
+    const seg = b && st.cur ? st.cur : null;
+    const f = seg ? clamp((t - seg.start) / Math.max(0.5, seg.end - seg.start), 0, 1) : (t % 6) / 6;
+    const punch = st.cur ? 0.04 * (1 - eOut((t - st.cur.start) / 0.35)) : 0;
+    const z = (1.06 * (1 + 0.05 * eIO(f)) + punch) * (1 - 0.06 * st.card);
+    const ay = H * 0.68;
+    ctx.save();
+    ctx.translate(W / 2, ay + st.off * H * 0.95 + st.card * H * 0.16); ctx.scale(z, z); ctx.translate(-W / 2, -ay);
+    d.drawFull();
+    ctx.restore();
+  }
+  // 3. cartonașul de sus (SPLIT), care coboară, cu linia coral la cusătură
+  if (st.card > 0.001 && b) {
+    const ch = H * 0.45, y = -(1 - st.card) * ch;
+    ctx.save(); ctx.translate(0, y);
+    ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = u * 0.06; ctx.shadowOffsetY = u * 0.02;
+    ctx.fillStyle = b.world; ctx.fillRect(0, 0, W, ch); ctx.shadowColor = 'transparent';
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, ch); ctx.clip();
+    worldBg(ctx, 0, 0, W, ch, b, u);
+    stage(ctx, s, t, W / 2, ch * 0.46, Math.min(W * 0.5, ch * 0.62), u, C, d.getImg, true, null);
+    ctx.restore();
+    ctx.fillStyle = C.strong; ctx.fillRect(0, ch - u * 0.006, W, u * 0.012);
+    if (s && !['kw', 'quote', 'steps'].includes(s.type)) bigWord(ctx, W, String(s.key || s.label || '').toUpperCase(), ch, u, t, wordTime(d.words, s), '#F6F1EB', W * 0.86);
+    ctx.restore();
+  }
+  // 4. deschiderea: titlul, cu ultimul cuvânt într-un bloc coral, în primele 2 secunde
+  if (d.title && t < 2.2) {
+    const tw0 = d.title.split(/\s+/).filter(Boolean), cut = tw0.length <= 7 ? tw0.length - 1 : Math.max(0, keywordIndex(tw0)); const all = tw0.slice(Math.max(0, cut - 5), cut + 1), last = (all.pop() || '').replace(/[.,!?]$/, ''), q = eOut(t / 0.3), o = clamp((2.2 - t) / 0.25, 0, 1);
+    ctx.save(); ctx.globalAlpha = o; ctx.translate(0, (1 - q) * u * 0.05); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const SF = f => `600 ${f}px "Cormorant Garamond",Georgia,serif`;
+    let fs = u * 0.105; ctx.font = SF(fs);
+    const lines = () => wrap(ctx, all.join(' '), W * 0.86).slice(0, 2);
+    while ((lines().length > 1 && lines().some(l => ctx.measureText(l).width > W * 0.86)) || ctx.measureText(last).width > W * 0.7) { fs *= 0.92; ctx.font = SF(fs); if (fs < 10) break; }
+    const ls = all.length ? lines() : [];
+    const y = H * 0.12;
+    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = u * 0.03; ctx.fillStyle = '#FFFFFF';
+    ls.forEach((l, i) => ctx.fillText(l, W / 2, y + i * fs * 1.05));
+    const bw = ctx.measureText(last).width + u * 0.08, by = y + ls.length * fs * 1.05 + fs * 0.15;
+    ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.fillStyle = C.text; rr(ctx, W / 2 - bw / 2, by - fs * 0.6, bw, fs * 1.2, u * 0.012); ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.strokeStyle = C.strong; ctx.lineWidth = u * 0.006; rr(ctx, W / 2 - bw / 2, by - fs * 0.6, bw, fs * 1.2, u * 0.012); ctx.stroke();
+    ctx.fillStyle = '#FFFFFF'; ctx.fillText(last, W / 2, by + fs * 0.03);
+    ctx.restore();
+  }
+  // unde stau subtitrările: pe piept în PLIN, jos în SPLIT și GONE; deloc când fraza e deja scrisă mare
+  const capY = 0.6 + (0.85 - 0.6) * Math.max(st.card, st.off);
+  return { capY, title: !!d.title, nocap: !!(s && st.off > 0.5 && (s.type === 'quote' || s.type === 'kw')) };
 }
