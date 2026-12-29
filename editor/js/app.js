@@ -1,0 +1,1056 @@
+import { db } from './db.js';
+import { decodeAudio, mono, envelope, detectSpeech, detectBeats, transcribe, direct } from './auto.js';
+
+// ================= Bază =================
+const $ = s => document.querySelector(s);
+const uid = () => Math.random().toString(36).slice(2, 10);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = p => p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+const fmt = t => { t = Math.max(0, t); const m = Math.floor(t / 60), s = Math.floor(t % 60); return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0'); };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const ASPECTS = { '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5], '16:9': [16, 9] };
+const PREVIEW = 960;
+const LOOKS = { none: 'Original', clar: 'Clar', vivid: 'Viu', cald: 'Cald', rece: 'Rece', cinema: 'Cinema', bw: 'Alb-negru', retro: 'Retro' };
+
+const newProject = () => ({ v: 1, aspect: '9:16', look: 'none', bright: 0, vignette: false, fadeIn: false, fadeOut: true, media: {}, clips: [], overlays: [], texts: [], music: null });
+
+let project = newProject();
+const media = new Map();
+let cur = 0, playing = false, exporting = false, pps = 40;
+let selected = null;
+const history = [], future = [];
+
+// ================= Timp =================
+const clipDur = c => (c.out - c.in) / (c.speed || 1);
+const totalDur = (clips = project.clips) => clips.reduce((a, c) => a + clipDur(c), 0);
+function mapSrc(mediaId, srcT, clips = project.clips) {
+  let t = 0;
+  for (const c of clips) {
+    if (c.mediaId === mediaId && srcT >= c.in - 1e-3 && srcT <= c.out + 1e-3) return t + (srcT - c.in) / (c.speed || 1);
+    t += clipDur(c);
+  }
+  return null;
+}
+const timelineFn = clips => totalDur(clips);
+timelineFn.map = mapSrc;
+function clipAt(t) {
+  let s = 0;
+  const cl = project.clips;
+  for (let i = 0; i < cl.length; i++) {
+    const d = clipDur(cl[i]);
+    if (t < s + d - 1e-4 || i === cl.length - 1) return { i, c: cl[i], s };
+    s += d;
+  }
+  return null;
+}
+const srcAt = ci => ci.c.in + (cur - ci.s) * (ci.c.speed || 1);
+
+// ================= Media =================
+const poolBox = document.createElement('div');
+poolBox.style.cssText = 'position:fixed;left:-20px;top:0;width:2px;height:2px;opacity:0;overflow:hidden;pointer-events:none';
+document.body.appendChild(poolBox);
+
+function waitEv(el, ev, ms = 4000) {
+  return new Promise(res => { const t = setTimeout(res, ms); el.addEventListener(ev, () => { clearTimeout(t); res(); }, { once: true }); });
+}
+
+async function loadMedia(id, blob, name) {
+  const type = blob.type.startsWith('image') ? 'image' : blob.type.startsWith('audio') ? 'audio' : 'video';
+  const m = { id, type, name: name || 'media', blob, url: URL.createObjectURL(blob), duration: 0, w: 1, h: 1, thumb: '' };
+  if (type === 'image') {
+    const img = new Image();
+    img.src = m.url;
+    await img.decode().catch(() => waitEv(img, 'load'));
+    m.img = img; m.w = img.naturalWidth || 1; m.h = img.naturalHeight || 1; m.duration = 3600; m.thumb = m.url;
+  } else {
+    const el = document.createElement(type === 'audio' ? 'audio' : 'video');
+    el.preload = 'auto'; el.muted = true; el.playsInline = true; el.setAttribute('playsinline', '');
+    el.src = m.url;
+    poolBox.appendChild(el);
+    await waitEv(el, 'loadedmetadata', 8000);
+    m.duration = isFinite(el.duration) ? el.duration : 0;
+    if (type === 'video') {
+      m.w = el.videoWidth || 1; m.h = el.videoHeight || 1;
+      try {
+        el.currentTime = Math.min(1, m.duration / 3);
+        await waitEv(el, 'seeked', 4000);
+        const c = document.createElement('canvas');
+        c.height = 72; c.width = Math.round(72 * m.w / m.h) || 40;
+        c.getContext('2d').drawImage(el, 0, 0, c.width, c.height);
+        m.thumb = c.toDataURL('image/jpeg', 0.6);
+      } catch (e) {}
+    }
+    el.remove(); el.removeAttribute('src'); el.load();
+  }
+  media.set(id, m);
+  project.media[id] = { name: m.name, type };
+  return m;
+}
+
+async function importFiles(files) {
+  const out = [];
+  busy('Încarc fișierele…', 0);
+  let k = 0;
+  for (const f of files) {
+    const id = uid();
+    try {
+      const m = await loadMedia(id, f, f.name);
+      db.putMedia(id, f);
+      out.push(m);
+    } catch (e) { toast('Nu pot deschide ' + f.name); }
+    busy(null, ++k / files.length);
+  }
+  unbusy();
+  return out;
+}
+
+// ================= Audio (redare + export) =================
+let actx = null, master = null, recDest = null;
+const pool = new Map();
+let musicP = null;
+
+function attachAudio(p) {
+  if (!actx || p.gain) return;
+  try {
+    const src = actx.createMediaElementSource(p.el);
+    p.gain = actx.createGain();
+    src.connect(p.gain).connect(master);
+  } catch (e) {}
+}
+function ensureAudio() {
+  if (!actx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    actx = new AC();
+    master = actx.createGain();
+    master.connect(actx.destination);
+    recDest = actx.createMediaStreamDestination();
+    master.connect(recDest);
+    pool.forEach(attachAudio);
+    if (musicP) attachAudio(musicP);
+  }
+  if (actx.state === 'suspended') actx.resume();
+}
+function setGain(p, v) {
+  if (p.gain) p.gain.gain.value = v;
+  else try { p.el.volume = clamp(v, 0, 1); } catch (e) {}
+}
+function vidEl(mediaId, slot) {
+  const key = mediaId + ':' + slot;
+  let p = pool.get(key);
+  if (!p) {
+    const el = document.createElement('video');
+    el.playsInline = true; el.setAttribute('playsinline', ''); el.preload = 'auto';
+    el.src = media.get(mediaId).url;
+    poolBox.appendChild(el);
+    el.addEventListener('loadeddata', () => { if (!playing) draw(cur); });
+    p = { el, gain: null };
+    pool.set(key, p);
+    attachAudio(p);
+    if (slot === 'o') setGain(p, 0);
+  }
+  return p;
+}
+const elForClip = i => vidEl(project.clips[i].mediaId, i % 2).el;
+
+function setupMusic() {
+  if (musicP && (!project.music || musicP.mediaId !== project.music.mediaId)) { musicP.el.pause(); musicP = null; }
+  if (project.music && !musicP && media.get(project.music.mediaId)) {
+    const el = document.createElement('audio');
+    el.preload = 'auto';
+    el.src = media.get(project.music.mediaId).url;
+    poolBox.appendChild(el);
+    musicP = { el, gain: null, mediaId: project.music.mediaId };
+    attachAudio(musicP);
+  }
+}
+
+// ================= Desen =================
+const cv = $('#view');
+const ctx = cv.getContext('2d');
+const bc = document.createElement('canvas');
+const bctx = bc.getContext('2d');
+let W = 540, H = 960;
+let textBoxes = [];
+
+function setCanvasSize(longSide) {
+  const [a, b] = ASPECTS[project.aspect] || [9, 16];
+  if (a <= b) { H = longSide; W = Math.round(longSide * a / b / 2) * 2; } else { W = longSide; H = Math.round(longSide * b / a / 2) * 2; }
+  cv.width = W; cv.height = H;
+  bc.width = Math.max(8, Math.round(W / 28)); bc.height = Math.max(8, Math.round(H / 28));
+}
+
+function drawSource(src, sw, sh, fit, zoom, panX = 0, panY = 0) {
+  if (!src || !sw || !sh) return;
+  if (fit === 'blur') {
+    const s0 = Math.max(bc.width / sw, bc.height / sh);
+    bctx.drawImage(src, (bc.width - sw * s0) / 2, (bc.height - sh * s0) / 2, sw * s0, sh * s0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(bc, 0, 0, W, H);
+    ctx.fillStyle = 'rgba(0,0,0,.28)';
+    ctx.fillRect(0, 0, W, H);
+  }
+  const base = fit === 'fill' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
+  const s = base * zoom, dw = sw * s, dh = sh * s;
+  let x = (W - dw) / 2 + panX * W, y = (H - dh) / 2 + panY * H;
+  if (dw >= W) x = clamp(x, W - dw, 0);
+  if (dh >= H) y = clamp(y, H - dh, 0);
+  ctx.drawImage(src, x, y, dw, dh);
+}
+
+function fill(op, color, alpha) {
+  ctx.globalCompositeOperation = op; ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fillRect(0, 0, W, H);
+}
+function selfBlend(op, alpha) {
+  ctx.globalCompositeOperation = op; ctx.globalAlpha = alpha; ctx.drawImage(cv, 0, 0);
+}
+function applyLook() {
+  const L = project.look;
+  try {
+    if (L === 'clar') { selfBlend('soft-light', 0.35); }
+    if (L === 'vivid') { selfBlend('soft-light', 0.45); fill('saturation', 'hsl(0,100%,50%)', 0.22); }
+    if (L === 'cald') { fill('soft-light', '#ff9a3c', 0.38); }
+    if (L === 'rece') { fill('soft-light', '#3c8cff', 0.38); }
+    if (L === 'cinema') { selfBlend('soft-light', 0.35); fill('soft-light', '#008c9a', 0.3); fill('multiply', '#ffe0c0', 0.15); }
+    if (L === 'bw') { fill('saturation', '#808080', 1); selfBlend('soft-light', 0.3); }
+    if (L === 'retro') { fill('color', '#a8782c', 0.3); fill('screen', '#3a2008', 0.35); }
+    const b = project.bright || 0;
+    if (b > 0) fill('screen', '#ffffff', b * 0.45);
+    if (b < 0) fill('multiply', '#000000', -b * 0.55);
+    if (project.vignette || L === 'cinema') {
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) / 2);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+  } finally { ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; }
+}
+
+function transitionFx(t, ci) {
+  const fx = { black: 0, white: 0, zoom: 1 };
+  const D = 0.3;
+  if (ci) {
+    const local = t - ci.s;
+    const c = ci.c;
+    if (ci.i > 0 && local < D) {
+      const k = 1 - local / D;
+      if (c.transition === 'fade') fx.black = k;
+      if (c.transition === 'flash') fx.white = k * 0.9;
+      if (c.transition === 'zoom') fx.zoom = 1 + 0.3 * k * k;
+    }
+    const next = project.clips[ci.i + 1];
+    const rem = ci.s + clipDur(c) - t;
+    if (next && rem < D) {
+      const k = 1 - rem / D;
+      if (next.transition === 'fade') fx.black = Math.max(fx.black, k);
+      if (next.transition === 'zoom') fx.zoom *= 1 + 0.12 * k * k;
+    }
+  }
+  const T = totalDur();
+  if (project.fadeIn && t < 0.5) fx.black = Math.max(fx.black, 1 - t / 0.5);
+  if (project.fadeOut && T - t < 0.6) fx.black = Math.max(fx.black, 1 - (T - t) / 0.6);
+  return fx;
+}
+
+function srcFor(m, el) { return m.type === 'image' ? [m.img, m.w, m.h] : (el && el.readyState >= 2 ? [el, el.videoWidth, el.videoHeight] : [null]); }
+
+function draw(t) {
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const ci = clipAt(t);
+  const fx = transitionFx(t, ci);
+  if (ci) {
+    const c = ci.c, m = media.get(c.mediaId);
+    if (m) {
+      const [src, sw, sh] = srcFor(m, m.type === 'video' ? elForClip(ci.i) : null);
+      const p = clamp((t - ci.s) / clipDur(c), 0, 1);
+      let z = c.zoom || 1;
+      if (c.zoomTo) z = z + (c.zoomTo - z) * ease(p);
+      drawSource(src, sw, sh, c.fit || 'fill', z * fx.zoom, c.panX || 0, c.panY || 0);
+    }
+  }
+  for (const o of project.overlays) {
+    const d = o.out - o.in;
+    if (t < o.start || t >= o.start + d) continue;
+    const m = media.get(o.mediaId);
+    if (!m) continue;
+    const [src, sw, sh] = srcFor(m, m.type === 'video' ? vidEl(o.mediaId, 'o').el : null);
+    const p = (t - o.start) / d;
+    const z = o.zoomTo ? o.zoom + (o.zoomTo - o.zoom) * p : (o.zoom || 1);
+    const a = Math.min(1, (t - o.start) / 0.15, (o.start + d - t) / 0.15);
+    if (o.fit === 'blur' || o.fit === 'fit') { ctx.globalAlpha = a; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }
+    ctx.globalAlpha = a;
+    drawSource(src, sw, sh, o.fit || 'fill', z);
+    ctx.globalAlpha = 1;
+  }
+  applyLook();
+  if (fx.white) fill('source-over', '#ffffff', fx.white);
+  textBoxes = [];
+  for (const tx of project.texts) if (t >= tx.start && t < tx.end) drawText(tx, t);
+  if (fx.black) fill('source-over', '#000000', fx.black);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+function drawText(tx, t) {
+  const p = t - tx.start, dur = tx.end - tx.start;
+  const unit = Math.min(W, H * 0.5625);
+  const fs = unit * (tx.style === 'title' ? 0.085 : tx.style === 'caption' ? 0.078 : 0.07) * (tx.size || 1);
+  ctx.font = `900 ${fs}px "Arial Black","Helvetica Neue",Arial,system-ui,sans-serif`;
+  ctx.textBaseline = 'middle';
+  const words = tx.text.split(/\s+/).filter(Boolean);
+  const space = ctx.measureText(' ').width;
+  const maxW = W * 0.84;
+  const lines = [[]];
+  let lw = 0;
+  for (const w of words) {
+    const ww = ctx.measureText(w).width;
+    if (lines[lines.length - 1].length && lw + space + ww > maxW) { lines.push([]); lw = 0; }
+    const line = lines[lines.length - 1];
+    lw += (line.length ? space : 0) + ww;
+    line.push({ w, ww });
+  }
+  const lh = fs * 1.18;
+  const blockH = lh * lines.length;
+  const cx = tx.x * W, cy = tx.y * H;
+  let sc = 1;
+  if (tx.style !== 'plain' && p < 0.14) sc = 0.75 + 0.25 * ease(p / 0.14) + Math.sin(p / 0.14 * Math.PI) * 0.06;
+  ctx.save();
+  ctx.translate(cx, cy); ctx.scale(sc, sc);
+  const widest = Math.max(...lines.map(l => l.reduce((a, x) => a + x.ww, 0) + space * (l.length - 1)), 1);
+  if (tx.style === 'title') {
+    ctx.fillStyle = tx.accent || '#ff3b5c';
+    roundRect(-widest / 2 - fs * 0.45, -blockH / 2 - fs * 0.3, widest + fs * 0.9, blockH + fs * 0.6, fs * 0.3);
+    ctx.fill();
+  }
+  const hi = tx.style === 'caption' ? Math.min(words.length - 1, Math.floor(p / dur * words.length)) : -1;
+  let wi = 0;
+  lines.forEach((line, li) => {
+    const lwid = line.reduce((a, x) => a + x.ww, 0) + space * (line.length - 1);
+    let x = -lwid / 2;
+    const y = -blockH / 2 + lh * (li + 0.5);
+    for (const it of line) {
+      if (tx.style === 'caption') {
+        ctx.lineJoin = 'round'; ctx.lineWidth = fs * 0.18; ctx.strokeStyle = '#000';
+        ctx.strokeText(it.w, x, y);
+      } else if (tx.style === 'plain') {
+        ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = fs * 0.25;
+      }
+      ctx.fillStyle = wi === hi ? (tx.accent || '#ffd400') : (tx.color || '#fff');
+      ctx.textAlign = 'left';
+      ctx.fillText(it.w, x, y);
+      ctx.shadowBlur = 0;
+      x += it.ww + space; wi++;
+    }
+  });
+  ctx.restore();
+  textBoxes.push({ id: tx.id, x0: cx - widest / 2 - fs * 0.4, x1: cx + widest / 2 + fs * 0.4, y0: cy - blockH / 2 - fs * 0.3, y1: cy + blockH / 2 + fs * 0.3 });
+}
+
+// ================= Redare =================
+let raf = 0, pb = null, lastTs = 0, held = 0, onEnd = null, lastUi = 0;
+
+function seekVisible(t) {
+  const ci = clipAt(t);
+  const todo = [];
+  if (ci && media.get(ci.c.mediaId)?.type === 'video') {
+    todo.push([elForClip(ci.i), Math.min(ci.c.in + (t - ci.s) * (ci.c.speed || 1), ci.c.out - 0.02)]);
+  }
+  for (const o of project.overlays) {
+    if (t >= o.start && t < o.start + o.out - o.in && media.get(o.mediaId)?.type === 'video') todo.push([vidEl(o.mediaId, 'o').el, o.in + t - o.start]);
+  }
+  for (const [el, st] of todo) {
+    if (Math.abs(el.currentTime - st) > 0.03 || el.readyState < 2) {
+      el.currentTime = Math.max(0, st);
+      el.addEventListener('seeked', () => { if (!playing) draw(cur); }, { once: true });
+    }
+  }
+  return todo;
+}
+
+function renderAt(t, scroll = true) {
+  cur = clamp(t, 0, totalDur());
+  seekVisible(cur);
+  draw(cur);
+  updateTimeUI(scroll);
+}
+
+function startClip(i, s) {
+  const c = project.clips[i];
+  pb = { i, s, el: null, pre: false };
+  held = 0;
+  const m = media.get(c.mediaId);
+  if (m && m.type === 'video') {
+    const p = vidEl(c.mediaId, i % 2);
+    const st = c.in + (cur - s) * (c.speed || 1);
+    if (Math.abs(p.el.currentTime - st) > 0.06) p.el.currentTime = st;
+    p.el.playbackRate = c.speed || 1;
+    setGain(p, c.volume ?? 1);
+    p.el.play().catch(() => {});
+    pb.el = p.el;
+  }
+}
+
+function play() {
+  if (!project.clips.length || playing) return;
+  ensureAudio();
+  if (cur >= totalDur() - 0.05) cur = 0;
+  playing = true;
+  $('#btnPlay').textContent = '❚❚';
+  const ci = clipAt(cur);
+  startClip(ci.i, ci.s);
+  lastTs = performance.now();
+  raf = requestAnimationFrame(tick);
+}
+
+function stop() {
+  playing = false;
+  cancelAnimationFrame(raf);
+  pool.forEach(p => p.el.pause());
+  if (musicP) musicP.el.pause();
+  $('#btnPlay').textContent = '▶';
+}
+
+function manageOverlays(t) {
+  const active = new Set();
+  for (const o of project.overlays) {
+    const m = media.get(o.mediaId);
+    if (!m || m.type !== 'video') continue;
+    const p = vidEl(o.mediaId, 'o');
+    const d = o.out - o.in;
+    if (t >= o.start && t < o.start + d) {
+      active.add(p);
+      const st = o.in + (t - o.start);
+      if (p.el.paused) { p.el.currentTime = st; setGain(p, 0); p.el.play().catch(() => {}); }
+      else if (Math.abs(p.el.currentTime - st) > 0.3) p.el.currentTime = st;
+    } else if (t < o.start && o.start - t < 1 && p.el.paused && Math.abs(p.el.currentTime - o.in) > 0.05) {
+      p.el.currentTime = o.in;
+    }
+  }
+  pool.forEach((p, k) => { if (k.endsWith(':o') && !active.has(p) && !p.el.paused) p.el.pause(); });
+}
+
+function syncMusic(t) {
+  if (!musicP || !project.music) return;
+  const el = musicP.el, want = (project.music.offset || 0) + t;
+  if (!isFinite(el.duration) || want >= el.duration - 0.05) { if (!el.paused) el.pause(); return; }
+  if (el.paused) { el.currentTime = want; el.play().catch(() => {}); }
+  else if (Math.abs(el.currentTime - want) > 0.3) el.currentTime = want;
+  setGain(musicP, project.music.volume ?? 0.5);
+}
+
+function tick(ts) {
+  if (!playing) return;
+  const dt = Math.min(0.1, (ts - lastTs) / 1000);
+  lastTs = ts;
+  const c = project.clips[pb.i];
+  const end = pb.s + clipDur(c);
+  if (pb.el) {
+    if (pb.el.ended) cur = end;
+    else if (!pb.el.paused && !pb.el.seeking && pb.el.readyState >= 3) { cur = pb.s + (pb.el.currentTime - c.in) / (c.speed || 1); held = 0; }
+    else { held += dt; if (held > 1.5) cur += dt; }
+  } else cur += dt;
+  if (cur >= end - 0.01) {
+    if (pb.el) pb.el.pause();
+    if (pb.i + 1 >= project.clips.length) {
+      cur = end; draw(cur); updateTimeUI(true); stop();
+      if (onEnd) { const f = onEnd; onEnd = null; f(); }
+      return;
+    }
+    cur = end;
+    startClip(pb.i + 1, end);
+  }
+  if (!pb.pre && end - cur < 1.2) {
+    const ni = pb.i + 1, nc = project.clips[ni];
+    if (nc && media.get(nc.mediaId)?.type === 'video') {
+      const p = vidEl(nc.mediaId, ni % 2);
+      if (p.el !== pb.el && Math.abs(p.el.currentTime - nc.in) > 0.05) p.el.currentTime = nc.in;
+    }
+    pb.pre = true;
+  }
+  manageOverlays(cur);
+  syncMusic(cur);
+  if (master) {
+    const T = totalDur();
+    master.gain.value = project.fadeOut && T - cur < 0.8 ? Math.max(0, (T - cur) / 0.8) : 1;
+  }
+  draw(cur);
+  if (ts - lastUi > 120 || exporting) { lastUi = ts; updateTimeUI(!exporting); }
+  raf = requestAnimationFrame(tick);
+}
+
+// ================= Export =================
+function pickMime() {
+  const c = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  return c.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+
+let cancelExport = null;
+async function exportVideo(longSide = 1920) {
+  if (!project.clips.length) return toast('Adaugă întâi un video');
+  if (!window.MediaRecorder || !cv.captureStream) return toast('Browserul acesta nu poate exporta. Folosește Chrome sau Safari actualizat.');
+  ensureAudio();
+  stop();
+  closeSheet();
+  exporting = true;
+  let wake = null;
+  try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {}
+  setCanvasSize(longSide);
+  cur = 0;
+  const waits = seekVisible(0).map(([el]) => waitEv(el, 'seeked', 3000));
+  await Promise.all(waits);
+  draw(0);
+  busy('Export… ține ecranul deschis până termin.', 0, true);
+  const stream = cv.captureStream(30);
+  recDest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
+  try { master.disconnect(actx.destination); } catch (e) {}
+  const mime = pickMime();
+  const rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: longSide >= 1900 ? 12e6 : 7e6, audioBitsPerSecond: 192000 });
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  const stopped = new Promise(r => { rec.onstop = r; });
+  let cancelled = false;
+  const T = totalDur();
+  const prog = setInterval(() => busy(`Export… ${Math.round(cur / T * 100)}% — ține ecranul deschis.`, cur / T, true), 300);
+  await new Promise(res => {
+    cancelExport = () => { cancelled = true; stop(); res(); };
+    onEnd = res;
+    rec.start(1000);
+    setTimeout(play, 60);
+  });
+  cancelExport = null; onEnd = null;
+  await new Promise(r => setTimeout(r, 250));
+  rec.stop();
+  await stopped;
+  clearInterval(prog);
+  try { master.connect(actx.destination); } catch (e) {}
+  stream.getVideoTracks().forEach(t => t.stop());
+  try { wake && wake.release(); } catch (e) {}
+  exporting = false;
+  setCanvasSize(PREVIEW);
+  renderAt(0);
+  unbusy();
+  if (cancelled) return toast('Export oprit');
+  const type = (mime || 'video/webm').split(';')[0];
+  const blob = new Blob(chunks, { type });
+  showResult(blob, type);
+}
+
+function showResult(blob, type) {
+  const ext = type.includes('mp4') ? 'mp4' : 'webm';
+  const name = `regizor-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.${ext}`;
+  const url = URL.createObjectURL(blob);
+  const file = new File([blob], name, { type });
+  const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+  openSheet('result', 'Gata! 🎉', `
+    <video class="result" src="${url}" controls playsinline></video>
+    <div class="row">
+      ${canShare ? '<button class="act" data-a="share">📲 Salvează / Trimite</button>' : ''}
+      <a class="act" href="${url}" download="${name}">⬇ Descarcă</a>
+    </div>
+    <p class="hint">${(blob.size / 1048576).toFixed(1)} MB · ${ext.toUpperCase()}. Pe iPhone: „Salvează / Trimite” → „Salvează video”.</p>`);
+  sheetActions.share = () => navigator.share({ files: [file], title: 'Video' }).catch(() => {});
+}
+
+// ================= Editări + istoric =================
+let saveT = 0;
+function save() { clearTimeout(saveT); saveT = setTimeout(() => db.set('project', project), 400); }
+function edit(fn) {
+  history.push(JSON.stringify(project));
+  if (history.length > 60) history.shift();
+  future.length = 0;
+  fn();
+  changed();
+}
+function changed() {
+  setupMusic();
+  save();
+  renderTimeline();
+  renderAt(Math.min(cur, totalDur()), true);
+  $('#empty').hidden = project.clips.length > 0;
+  $('#btnAspect').textContent = project.aspect;
+  if (curTool) refreshSheet();
+}
+function undo() { if (!history.length) return; future.push(JSON.stringify(project)); project = JSON.parse(history.pop()); changed(); }
+function redo() { if (!future.length) return; history.push(JSON.stringify(project)); project = JSON.parse(future.pop()); changed(); }
+
+function defaultFit(m) {
+  if (m.type === 'image') return 'blur';
+  const [a, b] = ASPECTS[project.aspect];
+  const r = (m.w / m.h) / (a / b);
+  return r > 1.25 || r < 0.8 ? 'blur' : 'fill';
+}
+function clipFromMedia(m) {
+  return { id: uid(), mediaId: m.id, in: 0, out: m.type === 'image' ? 3 : m.duration, speed: 1, volume: 1, zoom: 1, zoomTo: m.type === 'image' ? 1.12 : null, fit: defaultFit(m), transition: 'none' };
+}
+
+function selClip() {
+  if (selected && selected.kind === 'clip') {
+    const i = project.clips.findIndex(c => c.id === selected.id);
+    if (i >= 0) { let s = 0; for (let k = 0; k < i; k++) s += clipDur(project.clips[k]); return { i, c: project.clips[i], s }; }
+  }
+  return clipAt(cur);
+}
+const selText = () => selected && selected.kind === 'text' ? project.texts.find(t => t.id === selected.id) : null;
+const selOver = () => selected && selected.kind === 'over' ? project.overlays.find(t => t.id === selected.id) : null;
+
+// ================= Timeline =================
+const tl = $('#tlScroll'), tlInner = $('#tlInner');
+function renderTimeline() {
+  const vw = tl.clientWidth || 360, pad = vw / 2, T = totalDur();
+  tlInner.style.width = (T * pps + vw) + 'px';
+  const X = t => pad + t * pps;
+  let s = 0, html = '';
+  project.clips.forEach((c, i) => {
+    const d = clipDur(c), m = media.get(c.mediaId);
+    const sel = selected && selected.id === c.id ? ' sel' : '';
+    const bg = m && m.thumb ? `background-image:url('${m.thumb}')` : '';
+    const lab = (c.speed && c.speed !== 1 ? c.speed + 'x ' : '') + (c.volume === 0 ? '🔇' : '');
+    const tr = i > 0 && c.transition && c.transition !== 'none' ? `<i class="tr">${{ fade: '◐', flash: '✦', zoom: '⤢' }[c.transition]}</i>` : '';
+    html += `<div class="blk${sel}" data-k="clip" data-id="${c.id}" style="left:${X(s)}px;width:${Math.max(4, d * pps - 2)}px;${bg}">${lab ? `<span>${lab}</span>` : ''}${tr}</div>`;
+    s += d;
+  });
+  $('#trMain').innerHTML = html;
+  $('#trOver').innerHTML = project.overlays.map(o => `<div class="blk${selected && selected.id === o.id ? ' sel' : ''}" data-k="over" data-id="${o.id}" style="left:${X(o.start)}px;width:${Math.max(4, (o.out - o.in) * pps)}px">▣ ${esc(media.get(o.mediaId)?.name || '')}</div>`).join('');
+  $('#trText').innerHTML = project.texts.map(t => `<div class="blk${selected && selected.id === t.id ? ' sel' : ''}" data-k="text" data-id="${t.id}" style="left:${X(t.start)}px;width:${Math.max(4, (t.end - t.start) * pps)}px">${esc(t.text)}</div>`).join('');
+  const mm = project.music && media.get(project.music.mediaId);
+  $('#trMusic').innerHTML = mm ? `<div class="blk${selected && selected.kind === 'music' ? ' sel' : ''}" data-k="music" data-id="music" style="left:${X(0)}px;width:${Math.max(4, Math.min(T, mm.duration - (project.music.offset || 0)) * pps)}px">♪ ${esc(mm.name)}</div>` : '';
+  $('#tDur').textContent = fmt(T);
+}
+function updateTimeUI(scroll) {
+  $('#tCur').textContent = fmt(cur);
+  if (scroll) { tl.scrollLeft = cur * pps; }
+}
+tl.addEventListener('scroll', () => {
+  if (playing || exporting) return;
+  const t = tl.scrollLeft / pps;
+  if (Math.abs(t - cur) * pps < 1) return;
+  renderAt(t, false);
+}, { passive: true });
+['pointerdown', 'wheel'].forEach(ev => tl.addEventListener(ev, () => { if (playing && !exporting) stop(); }, { passive: true }));
+tlInner.addEventListener('click', e => {
+  const b = e.target.closest('.blk');
+  if (!b) { selected = null; renderTimeline(); return; }
+  selected = { kind: b.dataset.k, id: b.dataset.id };
+  renderTimeline();
+  openTool({ clip: 'edit', text: 'text', over: 'over', music: 'music' }[selected.kind]);
+});
+$('#tlZoom').addEventListener('click', e => {
+  const z = +e.target.dataset.z; if (!z) return;
+  pps = clamp(pps * (z > 0 ? 1.5 : 1 / 1.5), 6, 400);
+  renderTimeline(); updateTimeUI(true);
+});
+
+// Mută textul trăgându-l pe ecran
+let drag = null;
+cv.addEventListener('pointerdown', e => {
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+  const hit = [...textBoxes].reverse().find(b => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1);
+  if (!hit) { if (project.clips.length) (playing ? stop() : play()); return; }
+  if (playing) stop();
+  history.push(JSON.stringify(project)); future.length = 0;
+  selected = { kind: 'text', id: hit.id };
+  drag = { id: hit.id, r };
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const t = project.texts.find(t => t.id === drag.id); if (!t) return;
+  t.x = clamp((e.clientX - drag.r.left) / drag.r.width, 0.1, 0.9);
+  t.y = clamp((e.clientY - drag.r.top) / drag.r.height, 0.05, 0.95);
+  draw(cur);
+});
+cv.addEventListener('pointerup', () => { if (drag) { drag = null; changed(); openTool('text'); } });
+
+// ================= Panouri =================
+const sheet = $('#sheet'), sheetBody = $('#sheetBody');
+let curTool = null, sheetActions = {};
+function openSheet(tool, title, html) {
+  curTool = tool;
+  $('#sheetTitle').textContent = title;
+  sheetBody.innerHTML = html;
+  sheet.hidden = false;
+  document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
+}
+function closeSheet() { sheet.hidden = true; curTool = null; document.querySelectorAll('#tools button').forEach(b => b.classList.remove('on')); }
+$('#sheetClose').onclick = closeSheet;
+sheetBody.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  const f = sheetActions[b.dataset.a];
+  if (f) f(b.dataset.v, b);
+});
+let inputHist = false;
+sheetBody.addEventListener('input', e => {
+  const f = sheetActions['in:' + e.target.dataset.i];
+  if (!f) return;
+  if (!inputHist) { history.push(JSON.stringify(project)); future.length = 0; inputHist = true; }
+  f(e.target.type === 'checkbox' ? e.target.checked : e.target.value, e.target);
+  renderTimeline(); renderAt(cur, false); save();
+});
+sheetBody.addEventListener('change', () => { inputHist = false; });
+
+const chips = (act, list, val) => `<div class="row">${list.map(([v, l]) => `<button class="chip${String(v) === String(val) ? ' on' : ''}" data-a="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
+const COLORS = ['#ffffff', '#ffd400', '#ff3b5c', '#4de1ff', '#7bff6a', '#000000'];
+
+function refreshSheet() { if (curTool && curTool !== 'result' && curTool !== 'home') openTool(curTool, true); }
+
+function openTool(tool, refresh) {
+  if (!refresh && curTool === tool && !sheet.hidden && !selected) { closeSheet(); return; }
+  sheetActions = {};
+  const A = sheetActions;
+  if (tool === 'auto') {
+    const o = autoOpts();
+    const mm = project.music && media.get(project.music.mediaId);
+    openSheet(tool, '✨ Regizor automat', `
+      <p class="hint">Îmi dai videourile, iar eu fac montajul: tai pauzele și bâlbele, schimb cadrele ca să aibă ritm, pun subtitrări, titlu, imagini peste vorbitor și muzică.</p>
+      <div class="lbl">Ritm</div>${chips('pace', [['calm', 'Calm'], ['normal', 'Normal'], ['rapid', 'Rapid']], o.pace)}
+      <label class="toggle">Subtitrări automate (AI) <input type="checkbox" data-i="captions" ${o.captions ? 'checked' : ''}></label>
+      <div class="lbl">Limba</div>${chips('lang', [['ro', 'Română'], ['en', 'English']], o.lang)}
+      <div class="lbl">Titlu la început (opțional)</div>
+      <input type="text" data-i="title" value="${esc(o.title || '')}" placeholder="Îl scot singur din ce spui, dacă îl lași gol">
+      <label class="toggle">Exportă singur la final <input type="checkbox" data-i="autoExport" ${o.autoExport ? 'checked' : ''}></label>
+      <div class="lbl">Muzică de fundal</div>
+      <div class="row"><button class="act" data-a="music">${mm ? '♪ ' + esc(mm.name) : '♪ Alege muzică (opțional)'}</button></div>
+      <button class="primary big" data-a="pick">Alege videourile și montează</button>
+      ${media.size ? '<button class="ghost big" data-a="redo">Remontează ce am deja</button>' : ''}
+      <p class="hint">Totul se face pe telefon. Pentru subtitrări descarc o singură dată un model (~80 MB), apoi merge și fără internet.</p>`);
+    A.pace = v => { setAutoOpts({ pace: v }); refreshSheet(); };
+    A.lang = v => { setAutoOpts({ lang: v }); refreshSheet(); };
+    A['in:captions'] = v => setAutoOpts({ captions: v });
+    A['in:autoExport'] = v => setAutoOpts({ autoExport: v });
+    A['in:title'] = v => setAutoOpts({ title: v });
+    A.music = () => $('#fileMusic').click();
+    A.pick = () => { ensureAudio(); $('#fileAuto').click(); };
+    A.redo = () => { ensureAudio(); runAuto([...media.values()].filter(m => m.type !== 'audio' && (!project.music || m.id !== project.music.mediaId)).map(m => m.id)); };
+    return;
+  }
+  if (tool === 'media') {
+    openSheet(tool, 'Media', `
+      <div class="row"><button class="act" data-a="add">＋ Adaugă video / poze în montaj</button></div>
+      <div class="list">${[...media.values()].filter(m => m.type !== 'audio').map(m => `
+        <div class="item"><img src="${m.thumb || ''}" alt=""><div class="grow">${esc(m.name)}<div class="hint">${m.type === 'image' ? 'poză' : fmt(m.duration)}</div></div>
+        <button class="chip" data-a="use" data-v="${m.id}">Pune la final</button></div>`).join('')}</div>`);
+    A.add = () => $('#fileMedia').click();
+    A.use = id => edit(() => project.clips.push(clipFromMedia(media.get(id))));
+    return;
+  }
+  if (tool === 'edit') {
+    const ci = selClip();
+    if (!ci) return openSheet(tool, 'Editare', '<p class="hint">Adaugă întâi un video.</p>');
+    if (!selected || selected.id !== ci.c.id) { selected = { kind: 'clip', id: ci.c.id }; renderTimeline(); }
+    const c = ci.c, m = media.get(c.mediaId);
+    const motion = !c.zoomTo ? 'none' : c.zoomTo > (c.zoom || 1) ? 'in' : 'out';
+    openSheet(tool, `Clip ${ci.i + 1} din ${project.clips.length}`, `
+      <div class="row">
+        <button class="act" data-a="split">✂ Împarte aici</button>
+        <button class="act" data-a="trimS">⇤ Taie începutul</button>
+        <button class="act" data-a="trimE">⇥ Taie finalul</button>
+        <button class="act" data-a="left">◀ Mută</button>
+        <button class="act" data-a="right">Mută ▶</button>
+        <button class="act" data-a="dup">⧉ Dublează</button>
+        <button class="act danger" data-a="del">🗑 Șterge</button>
+      </div>
+      ${m && m.type === 'image' ? `<div class="lbl">Durată</div>${chips('idur', [[1, '1s'], [2, '2s'], [3, '3s'], [5, '5s'], [8, '8s']], Math.round(c.out - c.in))}` : `
+      <div class="lbl">Viteză</div>${chips('speed', [[0.5, '0.5x'], [0.75, '0.75x'], [1, '1x'], [1.25, '1.25x'], [1.5, '1.5x'], [2, '2x'], [3, '3x']], c.speed || 1)}
+      <div class="lbl">Volum ${Math.round((c.volume ?? 1) * 100)}%</div><input type="range" min="0" max="2" step="0.05" value="${c.volume ?? 1}" data-i="vol">`}
+      <div class="lbl">Încadrare</div>${chips('fit', [['fill', 'Umple ecranul'], ['blur', 'Întreg + fundal'], ['fit', 'Întreg + negru']], c.fit || 'fill')}
+      <div class="lbl">Zoom</div><input type="range" min="1" max="2" step="0.01" value="${c.zoom || 1}" data-i="zoom">
+      <div class="lbl">Mișcare de cameră</div>${chips('motion', [['none', 'Fix'], ['in', 'Apropiere lentă'], ['out', 'Depărtare lentă']], motion)}
+      <div class="lbl">Intrare în clip</div>${chips('trans', [['none', 'Tăietură'], ['fade', 'Prin negru'], ['flash', 'Flash'], ['zoom', 'Zoom']], c.transition || 'none')}
+      <div class="lbl">Format video</div>${chips('aspect', Object.keys(ASPECTS).map(k => [k, k]), project.aspect)}`);
+    const C = () => selClip().c;
+    A.split = () => {
+      const ci2 = clipAt(cur); if (!ci2) return;
+      const at = srcAt(ci2), c2 = ci2.c;
+      if (at - c2.in < 0.1 || c2.out - at < 0.1) return toast('Mută bara albă în interiorul clipului');
+      edit(() => { const n = { ...c2, id: uid(), in: at, transition: 'none' }; c2.out = at; project.clips.splice(ci2.i + 1, 0, n); selected = { kind: 'clip', id: n.id }; });
+    };
+    A.trimS = () => { const ci2 = clipAt(cur); const at = srcAt(ci2); if (ci2.c.out - at < 0.1) return; edit(() => { ci2.c.in = at; }); renderAt(ci2.s); };
+    A.trimE = () => { const ci2 = clipAt(cur); const at = srcAt(ci2); if (at - ci2.c.in < 0.1) return; edit(() => { ci2.c.out = at; }); };
+    A.left = () => { const i = selClip().i; if (i > 0) edit(() => { const cl = project.clips; [cl[i - 1], cl[i]] = [cl[i], cl[i - 1]]; }); };
+    A.right = () => { const i = selClip().i; if (i < project.clips.length - 1) edit(() => { const cl = project.clips; [cl[i + 1], cl[i]] = [cl[i], cl[i + 1]]; }); };
+    A.dup = () => { const i = selClip().i; edit(() => project.clips.splice(i + 1, 0, { ...project.clips[i], id: uid() })); };
+    A.del = () => { const i = selClip().i; edit(() => { project.clips.splice(i, 1); selected = null; }); if (!project.clips.length) closeSheet(); };
+    A.idur = v => edit(() => { C().out = C().in + +v; });
+    A.speed = v => edit(() => { C().speed = +v; });
+    A.fit = v => edit(() => { C().fit = v; });
+    A.motion = v => edit(() => { const c2 = C(), z = c2.zoom || 1; c2.zoomTo = v === 'none' ? null : v === 'in' ? z + 0.12 : Math.max(1, z - 0.12); if (v === 'out' && z < 1.12) { c2.zoom = 1.12; c2.zoomTo = 1; } });
+    A.trans = v => edit(() => { C().transition = v; });
+    A.aspect = v => edit(() => { project.aspect = v; setCanvasSize(PREVIEW); });
+    A['in:vol'] = v => { C().volume = +v; const p = pool.get(C().mediaId + ':' + selClip().i % 2); if (p) setGain(p, +v); };
+    A['in:zoom'] = v => { const c2 = C(); const d = c2.zoomTo ? c2.zoomTo - (c2.zoom || 1) : 0; c2.zoom = +v; if (c2.zoomTo) c2.zoomTo = +v + d; };
+    return;
+  }
+  if (tool === 'text') {
+    const t = selText();
+    openSheet(tool, 'Text', `
+      <div class="row"><button class="act" data-a="add">＋ Text nou aici</button><button class="act" data-a="addTitle">＋ Titlu aici</button></div>
+      ${t ? `
+      <textarea data-i="txt">${esc(t.text)}</textarea>
+      <div class="lbl">Stil</div>${chips('style', [['caption', 'Subtitrare'], ['title', 'Titlu'], ['plain', 'Simplu']], t.style)}
+      <div class="lbl">Culoare</div><div class="row">${COLORS.map(c => `<button class="sw${t.color === c ? ' on' : ''}" style="background:${c}" data-a="color" data-v="${c}"></button>`).join('')}</div>
+      <div class="lbl">Accent</div><div class="row">${COLORS.map(c => `<button class="sw${t.accent === c ? ' on' : ''}" style="background:${c}" data-a="accent" data-v="${c}"></button>`).join('')}</div>
+      <div class="lbl">Mărime</div><input type="range" min="0.5" max="2" step="0.05" value="${t.size || 1}" data-i="size">
+      <div class="lbl">Poziție (sau trage textul pe ecran)</div>${chips('pos', [[0.16, 'Sus'], [0.5, 'Mijloc'], [0.72, 'Jos']], t.y)}
+      <div class="lbl">Cât stă pe ecran</div>${chips('dur', [[1, '1s'], [2, '2s'], [3, '3s'], [5, '5s'], [10, '10s'], ['all', 'Tot videoul']], '')}
+      <div class="row"><button class="act" data-a="here">Începe de aici</button><button class="act danger" data-a="del">🗑 Șterge textul</button></div>
+      ` : `<p class="hint">Atinge un text pe linia galbenă ca să-l modifici. ${project.texts.length} texte în proiect.</p>
+      ${project.texts.length ? '<div class="row"><button class="act danger" data-a="delAll">Șterge toate textele</button></div>' : ''}`}`);
+    const T = () => selText();
+    const add = style => edit(() => {
+      const n = { id: uid(), text: style === 'title' ? 'TITLUL TĂU' : 'Scrie aici', start: cur, end: Math.min(cur + 3, Math.max(cur + 1, totalDur())), style, x: 0.5, y: style === 'title' ? 0.16 : 0.72, size: 1, color: '#ffffff', accent: style === 'title' ? '#ff3b5c' : '#ffd400' };
+      project.texts.push(n); selected = { kind: 'text', id: n.id };
+    });
+    A.add = () => add('caption');
+    A.addTitle = () => add('title');
+    A.style = v => edit(() => { T().style = v; });
+    A.color = v => edit(() => { T().color = v; });
+    A.accent = v => edit(() => { T().accent = v; });
+    A.pos = v => edit(() => { T().y = +v; T().x = 0.5; });
+    A.dur = v => edit(() => { const t2 = T(); if (v === 'all') { t2.start = 0; t2.end = totalDur(); } else t2.end = t2.start + +v; });
+    A.here = () => edit(() => { const t2 = T(); const d = t2.end - t2.start; t2.start = cur; t2.end = cur + d; });
+    A.del = () => edit(() => { project.texts = project.texts.filter(x => x !== T()); selected = null; });
+    A.delAll = () => edit(() => { project.texts = []; });
+    A['in:txt'] = v => { T().text = v; };
+    A['in:size'] = v => { T().size = +v; };
+    return;
+  }
+  if (tool === 'music') {
+    const mu = project.music, mm = mu && media.get(mu.mediaId);
+    openSheet(tool, 'Muzică', `
+      <div class="row"><button class="act" data-a="pick">♪ ${mm ? 'Schimbă muzica' : 'Alege muzică de pe telefon'}</button></div>
+      ${mm ? `<p>♪ ${esc(mm.name)}</p>
+      <div class="lbl">Volum muzică</div><input type="range" min="0" max="1" step="0.01" value="${mu.volume}" data-i="mvol">
+      <div class="lbl">Pornește muzica de la secunda ${Math.round(mu.offset || 0)}</div><input type="range" min="0" max="${Math.max(1, Math.floor(mm.duration - 1))}" step="1" value="${mu.offset || 0}" data-i="moff">
+      <div class="lbl">Sunetul din clipuri</div>
+      <div class="row"><button class="act" data-a="mute">🔇 Fără sunet în clipuri</button><button class="act" data-a="unmute">🔊 Cu sunet în clipuri</button></div>
+      <div class="row"><button class="act danger" data-a="rm">🗑 Scoate muzica</button></div>` : '<p class="hint">Poți alege orice fișier audio sau chiar un video (iau sunetul din el).</p>'}`);
+    A.pick = () => $('#fileMusic').click();
+    A.rm = () => edit(() => { project.music = null; });
+    A.mute = () => edit(() => project.clips.forEach(c => { c.volume = 0; }));
+    A.unmute = () => edit(() => project.clips.forEach(c => { c.volume = 1; }));
+    A['in:mvol'] = v => { project.music.volume = +v; if (musicP) setGain(musicP, +v); };
+    A['in:moff'] = v => { project.music.offset = +v; };
+    return;
+  }
+  if (tool === 'look') {
+    openSheet(tool, 'Filtre și efecte', `
+      <div class="lbl">Aspect</div>${chips('look', Object.entries(LOOKS), project.look)}
+      <div class="lbl">Luminozitate</div><input type="range" min="-0.6" max="0.6" step="0.02" value="${project.bright || 0}" data-i="bright">
+      <label class="toggle">Margini întunecate (vignetă) <input type="checkbox" data-i="vig" ${project.vignette ? 'checked' : ''}></label>
+      <label class="toggle">Apariție din negru la început <input type="checkbox" data-i="fin" ${project.fadeIn ? 'checked' : ''}></label>
+      <label class="toggle">Dispariție în negru la final <input type="checkbox" data-i="fout" ${project.fadeOut ? 'checked' : ''}></label>
+      <div class="lbl">Tranziție între toate clipurile</div>${chips('allTr', [['none', 'Tăietură'], ['fade', 'Prin negru'], ['flash', 'Flash'], ['zoom', 'Zoom']], '')}`);
+    A.look = v => edit(() => { project.look = v; });
+    A.allTr = v => edit(() => project.clips.forEach((c, i) => { if (i) c.transition = v; }));
+    A['in:bright'] = v => { project.bright = +v; };
+    A['in:vig'] = v => { project.vignette = v; };
+    A['in:fin'] = v => { project.fadeIn = v; };
+    A['in:fout'] = v => { project.fadeOut = v; };
+    return;
+  }
+  if (tool === 'over') {
+    const o = selOver();
+    openSheet(tool, 'Imagini peste video', `
+      <p class="hint">Pune o poză sau un clip peste vorbitor (sunetul vorbitorului continuă). Bun pentru hărți, pași, exemple.</p>
+      <div class="row"><button class="act" data-a="add">＋ Pune poză / video aici</button></div>
+      ${o ? `
+      <div class="lbl">Cât stă</div>${chips('dur', [[1.5, '1.5s'], [2, '2s'], [3, '3s'], [5, '5s'], [8, '8s']], o.out - o.in)}
+      <div class="lbl">Încadrare</div>${chips('fit', [['fill', 'Umple ecranul'], ['blur', 'Întreg + fundal'], ['fit', 'Întreg + negru']], o.fit)}
+      <div class="lbl">Mișcare</div>${chips('motion', [['on', 'Apropiere lentă'], ['off', 'Fix']], o.zoomTo ? 'on' : 'off')}
+      <div class="row"><button class="act" data-a="here">Începe de aici</button><button class="act danger" data-a="del">🗑 Șterge</button></div>` : ''}`);
+    const O = () => selOver();
+    A.add = () => $('#fileOver').click();
+    A.dur = v => edit(() => { const o2 = O(); const m = media.get(o2.mediaId); o2.out = o2.in + (m.type === 'video' ? Math.min(+v, m.duration - o2.in) : +v); });
+    A.fit = v => edit(() => { O().fit = v; });
+    A.motion = v => edit(() => { O().zoom = 1; O().zoomTo = v === 'on' ? 1.12 : null; });
+    A.here = () => edit(() => { O().start = cur; });
+    A.del = () => edit(() => { project.overlays = project.overlays.filter(x => x !== O()); selected = null; });
+    return;
+  }
+  if (tool === 'home') {
+    openSheet(tool, 'Proiect', `
+      <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
+      <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
+      <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
+    A.new = async () => {
+      if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
+      stop();
+      for (const id of Object.keys(project.media)) db.delMedia(id);
+      pool.forEach(p => p.el.remove()); pool.clear();
+      if (musicP) { musicP.el.remove(); musicP = null; }
+      media.clear();
+      history.length = 0; future.length = 0;
+      project = newProject(); selected = null; cur = 0;
+      setCanvasSize(PREVIEW);
+      changed(); closeSheet();
+    };
+  }
+  if (tool === 'export') {
+    openSheet(tool, 'Exportă', `
+      <div class="lbl">Calitate</div>
+      <div class="row"><button class="act" data-a="go" data-v="1920">1080p (recomandat)</button><button class="act" data-a="go" data-v="1280">720p (mai rapid)</button></div>
+      <p class="hint">Durează cât videoul (${fmt(totalDur())}). Ține ecranul aprins.</p>`);
+    A.go = v => exportVideo(+v);
+  }
+}
+
+// ================= Auto =================
+const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true };
+function autoOpts() { try { return { ...AUTO_DEF, ...JSON.parse(localStorage.getItem('autoOpts') || '{}') }; } catch (e) { return { ...AUTO_DEF }; } }
+function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
+
+async function runAuto(ids) {
+  if (!ids.length) return toast('Nu am primit niciun video');
+  const o = autoOpts();
+  stop(); closeSheet();
+  try {
+    const items = [];
+    let k = 0;
+    for (const id of ids) {
+      const m = media.get(id);
+      busy(`Mă uit la materialul ${k + 1} din ${ids.length}…`, k / ids.length);
+      let analysis = { segments: [], ratio: 0 };
+      if (m.type === 'video') {
+        try {
+          const audio = await decodeAudio(m.blob);
+          const sp = detectSpeech(envelope(mono(audio), audio.sampleRate), o.pace);
+          analysis = { ...sp, audio };
+        } catch (e) { /* video fără sunet */ }
+      }
+      items.push({ media: m, analysis });
+      k++;
+    }
+    let music = null, musicBeats = null;
+    if (project.music && media.get(project.music.mediaId)) {
+      music = media.get(project.music.mediaId);
+      busy('Ascult ritmul muzicii…', 1);
+      try { const a = await decodeAudio(music.blob); musicBeats = detectBeats(mono(a), a.sampleRate); } catch (e) {}
+    }
+    if (o.captions) {
+      const talk = items.filter(it => it.analysis.ratio > 0.3 && it.analysis.audio);
+      for (let i = 0; i < talk.length; i++) {
+        try {
+          talk[i].analysis.transcript = await transcribe(talk[i].analysis.audio, o.lang, s => busy(talk.length > 1 ? `${s} (${i + 1}/${talk.length})` : s, null));
+        } catch (e) {
+          console.warn(e);
+          toast('Subtitrările n-au mers acum (e nevoie de internet prima dată). Continui fără ele.');
+          break;
+        }
+      }
+    }
+    busy('Fac montajul…', 1);
+    const r = direct({ items, music, musicBeats, options: o, timeline: timelineFn });
+    if (!r.clips.length) { unbusy(); return toast('N-am găsit nimic de montat în fișierele astea'); }
+    edit(() => {
+      project.clips = r.clips; project.overlays = r.overlays; project.texts = r.texts;
+      if (r.music) project.music = r.music;
+      project.look = r.look; project.fadeOut = true; project.fadeIn = false;
+    });
+    items.forEach(it => { if (it.analysis) delete it.analysis.audio; });
+    selected = null;
+    unbusy();
+    setCanvasSize(PREVIEW);
+    renderAt(0);
+    const saved = ids.reduce((a, id) => a + (media.get(id).type === 'video' ? media.get(id).duration : 0), 0) - totalDur();
+    toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze` : ''}` : `Gata montajul pe ritm: ${fmt(totalDur())}`);
+    if (o.autoExport) setTimeout(() => exportVideo(1920), 600);
+  } catch (e) {
+    console.error(e);
+    unbusy();
+    toast('Ceva n-a mers: ' + (e.message || e));
+  }
+}
+
+// ================= Mesaje =================
+let toastT = 0;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3800); }
+function busy(text, p, cancel) {
+  $('#busy').hidden = false;
+  if (text) $('#busyText').textContent = text;
+  if (p != null) $('#busyBar').style.width = Math.round(p * 100) + '%';
+  $('#busyCancel').hidden = !cancel;
+}
+function unbusy() { $('#busy').hidden = true; }
+$('#busyCancel').onclick = () => cancelExport && cancelExport();
+
+// ================= Butoane =================
+document.querySelectorAll('#tools button').forEach(b => b.onclick = () => openTool(b.dataset.tool));
+$('#btnPlay').onclick = () => (playing ? stop() : play());
+$('#btnUndo').onclick = undo;
+$('#btnRedo').onclick = redo;
+$('#btnHome').onclick = () => openTool('home');
+$('#btnExport').onclick = () => openTool('export');
+$('#btnAspect').onclick = () => { const k = Object.keys(ASPECTS); edit(() => { project.aspect = k[(k.indexOf(project.aspect) + 1) % k.length]; setCanvasSize(PREVIEW); }); };
+$('#btnAutoStart').onclick = () => { ensureAudio(); $('#fileAuto').click(); };
+$('#btnManualStart').onclick = () => $('#fileMedia').click();
+
+const takeFiles = input => { const f = [...input.files]; input.value = ''; return f; };
+$('#fileMedia').onchange = async e => {
+  const ms = await importFiles(takeFiles(e.target));
+  if (!ms.length) return;
+  edit(() => {
+    let at = project.clips.length ? clipAt(cur).i + 1 : 0;
+    for (const m of ms) if (m.type !== 'audio') project.clips.splice(at++, 0, clipFromMedia(m));
+  });
+};
+$('#fileAuto').onchange = async e => {
+  const ms = await importFiles(takeFiles(e.target));
+  const vis = ms.filter(m => m.type !== 'audio');
+  const aud = ms.find(m => m.type === 'audio');
+  if (aud) project.music = { mediaId: aud.id, volume: 0.5, offset: 0 };
+  setupMusic();
+  runAuto(vis.map(m => m.id));
+};
+$('#fileOver').onchange = async e => {
+  const ms = await importFiles(takeFiles(e.target));
+  edit(() => {
+    let t = cur;
+    for (const m of ms) {
+      const d = m.type === 'video' ? Math.min(4, m.duration) : 3;
+      const o = { id: uid(), mediaId: m.id, start: t, in: 0, out: d, zoom: 1, zoomTo: 1.12, fit: m.type === 'image' ? 'blur' : 'fill' };
+      project.overlays.push(o); selected = { kind: 'over', id: o.id }; t += d;
+    }
+  });
+  openTool('over', true);
+};
+$('#fileMusic').onchange = async e => {
+  const [m] = await importFiles(takeFiles(e.target));
+  if (!m) return;
+  edit(() => { project.music = { mediaId: m.id, volume: project.clips.some(c => c.volume > 0) ? 0.25 : 0.8, offset: 0 }; });
+  if (curTool === 'auto') refreshSheet(); else openTool('music', true);
+};
+
+window.addEventListener('resize', () => { renderTimeline(); updateTimeUI(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && exporting) toast('Exportul merge doar cu aplicația deschisă!'); });
+
+// ================= Pornire =================
+(async function init() {
+  setCanvasSize(PREVIEW);
+  const saved = await db.get('project');
+  if (saved && saved.clips) {
+    project = { ...newProject(), ...saved };
+    busy('Redeschid proiectul…', 0);
+    const ids = Object.keys(project.media || {});
+    let k = 0;
+    for (const id of ids) {
+      const blob = await db.getMedia(id);
+      if (blob) { try { await loadMedia(id, blob, project.media[id].name); } catch (e) {} }
+      busy(null, ++k / ids.length);
+    }
+    project.clips = project.clips.filter(c => media.has(c.mediaId));
+    project.overlays = project.overlays.filter(o => media.has(o.mediaId));
+    if (project.music && !media.has(project.music.mediaId)) project.music = null;
+    unbusy();
+    setCanvasSize(PREVIEW);
+  }
+  changed();
+  renderAt(0);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  window.__regizor = { get project() { return project; }, media, runAuto, exportVideo, totalDur, renderAt, get cur() { return cur; } };
+})();

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0d0d10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Regizor — editor video</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <button id="btnHome" class="icon" title="Proiecte">☰</button>
+    <div class="grow"></div>
+    <button id="btnUndo" class="icon" title="Anulează">↶</button>
+    <button id="btnRedo" class="icon" title="Refă">↷</button>
+    <button id="btnAspect" class="pill">9:16</button>
+    <button id="btnExport" class="primary">Exportă</button>
+  </header>
+
+  <section id="stage">
+    <canvas id="view"></canvas>
+    <div id="empty">
+      <div class="logo">🎬</div>
+      <h1>Regizor</h1>
+      <p>Dă-mi videourile tale. Le montez eu: tai pauzele, pun ritm, subtitrări, titlu și muzică.</p>
+      <button id="btnAutoStart" class="primary big">✨ Montează automat</button>
+      <button id="btnManualStart" class="ghost big">Editez eu</button>
+    </div>
+  </section>
+
+  <div id="transport">
+    <span id="tCur">00:00</span>
+    <button id="btnPlay" class="play" title="Redă">▶</button>
+    <span id="tDur">00:00</span>
+  </div>
+
+  <section id="timeline">
+    <div id="tlScroll">
+      <div id="tlInner">
+        <div class="track" id="trMain"></div>
+        <div class="track small" id="trOver"></div>
+        <div class="track small" id="trText"></div>
+        <div class="track small" id="trMusic"></div>
+      </div>
+    </div>
+    <div id="playhead"></div>
+    <div id="tlZoom"><button data-z="-1">−</button><button data-z="1">+</button></div>
+  </section>
+
+  <nav id="tools">
+    <button data-tool="auto"><i>✨</i>Auto</button>
+    <button data-tool="media"><i>＋</i>Media</button>
+    <button data-tool="edit"><i>✂</i>Editare</button>
+    <button data-tool="text"><i>T</i>Text</button>
+    <button data-tool="music"><i>♪</i>Muzică</button>
+    <button data-tool="look"><i>◐</i>Filtre</button>
+    <button data-tool="over"><i>▣</i>Peste</button>
+  </nav>
+
+  <div id="sheet" hidden>
+    <div class="sheet-head"><b id="sheetTitle"></b><button id="sheetClose" class="icon">✕</button></div>
+    <div id="sheetBody"></div>
+  </div>
+
+  <div id="busy" hidden>
+    <div class="spinner"></div>
+    <div id="busyText">Lucrez…</div>
+    <div class="bar"><div id="busyBar"></div></div>
+    <button id="busyCancel" class="ghost" hidden>Oprește</button>
+  </div>
+
+  <div id="toast" hidden></div>
+</div>
+
+<input type="file" id="fileMedia" accept="video/*,image/*" multiple hidden>
+<input type="file" id="fileAuto" accept="video/*,image/*" multiple hidden>
+<input type="file" id="fileOver" accept="video/*,image/*" multiple hidden>
+<input type="file" id="fileMusic" accept="audio/*,video/*" hidden>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,288 @@
+// Regizorul automat: ascultă materialul, taie pauzele, dă ritm, pune subtitrări,
+// titlu, muzică și imagini peste vorbitor. Totul rulează pe telefon.
+
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+// ---------- Audio ----------
+export async function decodeAudio(blob) {
+  const buf = await blob.arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  try {
+    const audio = await new Promise((res, rej) => {
+      const p = ac.decodeAudioData(buf, res, rej);
+      if (p && p.then) p.then(res, rej);
+    });
+    return audio;
+  } finally {
+    ac.close && ac.close();
+  }
+}
+
+export function mono(audio) {
+  const n = audio.length;
+  const out = new Float32Array(n);
+  const chs = audio.numberOfChannels;
+  for (let c = 0; c < chs; c++) {
+    const d = audio.getChannelData(c);
+    for (let i = 0; i < n; i++) out[i] += d[i] / chs;
+  }
+  return out;
+}
+
+// Volum în decibeli pe ferestre scurte
+export function envelope(samples, sr, hop = 0.02) {
+  const h = Math.max(1, Math.round(sr * hop));
+  const n = Math.floor(samples.length / h);
+  const env = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    const o = i * h;
+    for (let j = 0; j < h; j++) { const v = samples[o + j]; s += v * v; }
+    env[i] = 10 * Math.log10(s / h + 1e-10);
+  }
+  return { env, hop: h / sr };
+}
+
+function percentile(arr, p) {
+  const a = Array.from(arr).sort((x, y) => x - y);
+  if (!a.length) return -100;
+  return a[Math.min(a.length - 1, Math.max(0, Math.floor(p * (a.length - 1))))];
+}
+
+// Găsește bucățile în care se vorbește
+export function detectSpeech({ env, hop }, pace = 'normal') {
+  const P = {
+    calm:   { gap: 0.55, pre: 0.15, post: 0.22 },
+    normal: { gap: 0.35, pre: 0.10, post: 0.15 },
+    rapid:  { gap: 0.22, pre: 0.06, post: 0.10 },
+  }[pace] || { gap: 0.35, pre: 0.1, post: 0.15 };
+  const floor = percentile(env, 0.12);
+  const peak = percentile(env, 0.97);
+  if (peak - floor < 8) return { segments: [], ratio: 0 }; // practic liniște sau zgomot constant
+  const thr = Math.max(floor + 6, floor + 0.32 * (peak - floor));
+  const segs = [];
+  let start = -1;
+  for (let i = 0; i < env.length; i++) {
+    const on = env[i] > thr;
+    if (on && start < 0) start = i;
+    if (!on && start >= 0) { segs.push([start * hop, i * hop]); start = -1; }
+  }
+  if (start >= 0) segs.push([start * hop, env.length * hop]);
+  // unește bucățile apropiate
+  const merged = [];
+  for (const s of segs) {
+    const last = merged[merged.length - 1];
+    if (last && s[0] - last[1] < P.gap) last[1] = s[1];
+    else merged.push([...s]);
+  }
+  const total = env.length * hop;
+  const out = merged
+    .filter(s => s[1] - s[0] > 0.18)
+    .map(s => [Math.max(0, s[0] - P.pre), Math.min(total, s[1] + P.post)]);
+  const fin = [];
+  for (const s of out) {
+    const last = fin[fin.length - 1];
+    if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]);
+    else fin.push(s);
+  }
+  const speech = fin.reduce((a, s) => a + s[1] - s[0], 0);
+  return { segments: fin, ratio: total ? speech / total : 0 };
+}
+
+// Ritmul muzicii (bătăi pe minut și momentele bătăilor)
+export function detectBeats(samples, sr) {
+  const hopN = 512;
+  const n = Math.floor(samples.length / hopN);
+  const e = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let j = 0; j < hopN; j++) { const v = samples[i * hopN + j]; s += v * v; }
+    e[i] = Math.log(1e-6 + s);
+  }
+  const flux = new Float32Array(n);
+  for (let i = 1; i < n; i++) flux[i] = Math.max(0, e[i] - e[i - 1]);
+  const fps = sr / hopN;
+  const minLag = Math.floor(fps * 60 / 180), maxLag = Math.ceil(fps * 60 / 70);
+  let best = 0, bestLag = Math.round(fps * 0.5);
+  const lim = Math.min(n, Math.floor(fps * 60)); // primul minut ajunge
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    let s = 0;
+    for (let i = lag; i < lim; i++) s += flux[i] * flux[i - lag];
+    s /= (lim - lag);
+    if (s > best) { best = s; bestLag = lag; }
+  }
+  let bestOff = 0, bestSum = -1;
+  for (let off = 0; off < bestLag; off++) {
+    let s = 0;
+    for (let i = off; i < lim; i += bestLag) s += flux[i];
+    if (s > bestSum) { bestSum = s; bestOff = off; }
+  }
+  const period = bestLag / fps;
+  const beats = [];
+  for (let t = bestOff / fps; t < samples.length / sr; t += period) beats.push(t);
+  return { period, bpm: 60 / period, beats };
+}
+
+async function to16k(audio) {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const len = Math.ceil(audio.duration * 16000);
+  const oac = new OAC(1, len, 16000);
+  const src = oac.createBufferSource();
+  src.buffer = audio;
+  src.connect(oac.destination);
+  src.start();
+  const r = await oac.startRendering();
+  return r.getChannelData(0);
+}
+
+// ---------- Subtitrări cu AI (Whisper, rulează în browser) ----------
+let asrPipe = null;
+export async function transcribe(audio, lang, onStatus) {
+  onStatus && onStatus('Descarc modelul de subtitrare (doar prima dată)…');
+  if (!asrPipe) {
+    const tf = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+    tf.env.allowLocalModels = false;
+    const opts = {
+      progress_callback: p => {
+        if (p.status === 'progress' && p.total) onStatus && onStatus(`Descarc modelul de subtitrare… ${Math.round(p.loaded / p.total * 100)}%`);
+      },
+    };
+    let device = 'wasm';
+    if (navigator.gpu) { try { if (await navigator.gpu.requestAdapter()) device = 'webgpu'; } catch (e) {} }
+    try {
+      asrPipe = await tf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { ...opts, device, dtype: device === 'webgpu' ? { encoder_model: 'fp32', decoder_model_merged: 'q4' } : 'q8' });
+    } catch (e) {
+      asrPipe = await tf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { ...opts, device: 'wasm', dtype: 'q8' });
+    }
+  }
+  onStatus && onStatus('Ascult ce se spune și scriu subtitrările…');
+  const pcm = await to16k(audio);
+  const out = await asrPipe(pcm, {
+    language: lang === 'en' ? 'english' : 'romanian',
+    task: 'transcribe',
+    chunk_length_s: 30,
+    stride_length_s: 5,
+    return_timestamps: true,
+  });
+  const chunks = (out.chunks || []).map(c => ({ text: (c.text || '').trim(), s: c.timestamp[0], e: c.timestamp[1] ?? (c.timestamp[0] + 3) }))
+    .filter(c => c.text && !/^\[.*\]$/.test(c.text));
+  return chunks;
+}
+
+// Împarte o frază în grupuri scurte (2–4 cuvinte), cum se vede bine pe telefon
+function captionGroups(chunk) {
+  const words = chunk.text.split(/\s+/).filter(Boolean);
+  const groups = [];
+  let cur = [];
+  for (const w of words) {
+    cur.push(w);
+    const len = cur.join(' ').length;
+    if (cur.length >= 4 || len >= 16 || /[.,!?;:]$/.test(w)) { groups.push(cur.join(' ')); cur = []; }
+  }
+  if (cur.length) groups.push(cur.join(' '));
+  const totalChars = groups.reduce((a, g) => a + g.length, 0) || 1;
+  const dur = Math.max(0.3, chunk.e - chunk.s);
+  let t = chunk.s;
+  return groups.map(g => {
+    const d = dur * g.length / totalChars;
+    const r = { text: g, s: t, e: t + d };
+    t += d;
+    return r;
+  });
+}
+
+// ---------- Regizorul ----------
+// items: [{media, analysis:{segments, ratio, transcript}}]
+export function direct({ items, music, musicBeats, options, timeline }) {
+  const pace = options.pace || 'normal';
+  const maxShot = { calm: 7, normal: 4.5, rapid: 3 }[pace];
+  const talking = items.filter(it => it.media.type === 'video' && it.analysis && it.analysis.ratio > 0.3 && it.analysis.segments.length);
+  const visuals = items.filter(it => !talking.includes(it));
+  const clips = [], overlays = [], texts = [];
+  let mode;
+
+  if (talking.length) {
+    mode = 'talking';
+    let zi = 0;
+    for (const it of talking) {
+      const segs = [];
+      for (const [s, e] of it.analysis.segments) {
+        // planurile lungi se rup în două-trei cadre cu încadrare diferită
+        const n = Math.max(1, Math.round((e - s) / maxShot));
+        const step = (e - s) / n;
+        for (let k = 0; k < n; k++) segs.push([s + k * step, s + (k + 1) * step]);
+      }
+      segs.forEach(([s, e]) => {
+        const close = zi % 2 === 1;
+        const push = (e - s) > 2.5 && zi % 3 === 0;
+        clips.push({
+          id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1,
+          zoom: close ? 1.18 : 1.0, zoomTo: push ? (close ? 1.24 : 1.07) : null,
+          fit: 'fill', transition: 'none', panY: close ? 0.06 : 0,
+        });
+        zi++;
+      });
+    }
+    // imaginile și clipurile fără vorbă devin cadre peste vorbitor
+    const total = timeline(clips);
+    if (visuals.length) {
+      const slots = [];
+      for (let t = 3.5; t < total - 3; t += Math.max(5, total / (visuals.length + 1))) slots.push(t);
+      visuals.forEach((it, i) => {
+        const t = slots[i % Math.max(1, slots.length)] ?? Math.min(total - 2.5, 3.5 + i * 3);
+        if (t === undefined || t < 0) return;
+        const d = it.media.type === 'image' ? 2.8 : Math.min(3.2, it.media.duration || 3);
+        const vin = it.media.type === 'video' ? Math.max(0, (it.media.duration - d) * 0.35) : 0;
+        overlays.push({ id: uid(), mediaId: it.media.id, start: t, in: vin, out: vin + d, zoom: 1.0, zoomTo: 1.12, fit: it.media.type === 'image' ? 'blur' : 'fill' });
+      });
+    }
+    // subtitrări
+    for (const it of talking) {
+      const tr = it.analysis.transcript;
+      if (!tr) continue;
+      for (const ch of tr) {
+        for (const g of captionGroups(ch)) {
+          const a = timeline.map(it.media.id, g.s, clips);
+          const b = timeline.map(it.media.id, g.e - 0.01, clips);
+          const mid = timeline.map(it.media.id, (g.s + g.e) / 2, clips);
+          if (a == null && b == null && mid == null) continue;
+          const s = a ?? mid ?? b, e = b ?? mid ?? a;
+          if (e - s < 0.15) continue;
+          texts.push({ id: uid(), text: g.text, start: s, end: e, style: 'caption', x: 0.5, y: 0.72, size: 1, color: '#ffffff', accent: '#ffd400' });
+        }
+      }
+    }
+  } else {
+    mode = 'montage';
+    const beatLen = musicBeats ? musicBeats.period * (pace === 'rapid' ? 2 : pace === 'calm' ? 8 : 4) : ({ calm: 3.2, normal: 2.2, rapid: 1.4 }[pace]);
+    let k = 0;
+    for (const it of visuals) {
+      const m = it.media;
+      if (m.type === 'image') {
+        clips.push({ id: uid(), mediaId: m.id, in: 0, out: beatLen, speed: 1, volume: 0, zoom: k % 2 ? 1.15 : 1.0, zoomTo: k % 2 ? 1.0 : 1.15, fit: 'blur', transition: k && k % 4 === 0 ? 'flash' : 'none' });
+        k++;
+      } else {
+        const d = m.duration || beatLen;
+        // dintr-un clip lung iau mai multe momente
+        const takes = Math.max(1, Math.min(4, Math.floor(d / (beatLen * 3))));
+        for (let j = 0; j < takes; j++) {
+          const len = Math.min(beatLen, d);
+          const st = takes === 1 ? Math.max(0, (d - len) * 0.4) : (d - len) * (j + 0.5) / takes;
+          clips.push({ id: uid(), mediaId: m.id, in: st, out: st + len, speed: 1, volume: music ? 0 : 1, zoom: k % 2 ? 1.12 : 1.0, zoomTo: k % 3 === 0 ? 1.08 : null, fit: 'fill', transition: k && k % 4 === 0 ? 'flash' : (k % 4 === 2 ? 'zoom' : 'none') });
+          k++;
+        }
+      }
+    }
+  }
+
+  // titlul de deschidere (cârligul)
+  let hook = (options.title || '').trim();
+  if (!hook && talking.length && talking[0].analysis.transcript && talking[0].analysis.transcript.length) {
+    hook = talking[0].analysis.transcript[0].text.split(/\s+/).slice(0, 7).join(' ').replace(/[,.;:]+$/, '');
+  }
+  if (hook) texts.push({ id: uid(), text: hook.toUpperCase(), start: 0, end: Math.min(3, Math.max(1.5, timeline(clips) * 0.3)), style: 'title', x: 0.5, y: 0.16, size: 1, color: '#ffffff', accent: '#ff3b5c' });
+
+  const musicCfg = music ? { mediaId: music.id, volume: mode === 'talking' ? 0.14 : 0.9, offset: 0 } : null;
+  return { mode, clips, overlays, texts, music: musicCfg, look: mode === 'talking' ? 'clar' : 'vivid' };
+}
