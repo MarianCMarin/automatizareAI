@@ -922,7 +922,10 @@ function openTool(tool, refresh) {
   if (tool === 'subs') {
     const subs = project.texts.filter(t => t.style === 'caption').sort((a, b) => a.start - b.start);
     const fx = Object.entries(getFixes());
+    const hook = (project.scenes || []).find(sc => sc.type === 'hook');
     openSheet(tool, '📝 Subtitrări', `
+      ${hook ? `<div class="lbl">Titlul de sus (cârligul)</div><div class="row"><input type="text" data-i="hook" data-orig="${esc(hook.text)}" value="${esc(hook.text)}" style="flex:1"></div>` : ''}
+      <div class="lbl">Subtitrările</div>
       <p class="hint">Atinge ora ca să vezi locul. Corectează direct în căsuță. Ce corectezi o dată, țin minte: repar și în restul videoului, și în toate videourile de acum înainte.</p>
       <div class="list">${subs.map(t => `<div class="item"><button class="chip" data-a="go" data-v="${t.id}">${fmt(t.start)}</button><input type="text" data-i="sub" data-id="${t.id}" data-orig="${esc(t.text)}" value="${esc(t.text)}"><button class="chip" data-a="delSub" data-v="${t.id}">✕</button></div>`).join('') || '<p class="hint">Nu sunt subtitrări în proiect.</p>'}</div>
       <div class="lbl">Cuvintele mele (${fx.length})</div>
@@ -931,7 +934,13 @@ function openTool(tool, refresh) {
       <div class="row"><button class="act" data-a="addFix">＋ Adaugă corectura</button>${subs.length ? '<button class="act" data-a="applyAll">Aplică-le pe tot videoul</button>' : ''}</div>
       <div class="list">${fx.map(([k, v]) => `<div class="item"><div class="grow">${esc(k)} → <b>${esc(v)}</b></div><button class="chip" data-a="delFix" data-v="${esc(k)}">✕</button></div>`).join('')}</div>
       ${subs.length ? '<button class="primary big" data-a="export">Arată bine — Exportă</button>' : ''}`);
-    const fixAll = () => { let n = 0; project.texts.forEach(t => { if (t.style !== 'caption') return; const v = applyFixes(t.text); if (v !== t.text) { t.text = v; n++; } }); return n; };
+    const fixAll = () => {
+      let n = 0;
+      const fx = (o, k) => { if (o && typeof o[k] === 'string') { const v = applyFixes(o[k]); if (v !== o[k]) { o[k] = v; n++; } } };
+      project.texts.forEach(t => fx(t, 'text'));
+      (project.scenes || []).forEach(sc => { ['text', 'label', 'cta'].forEach(k => fx(sc, k)); (sc.items || []).forEach(it => fx(it, 'label')); });
+      return n;
+    };
     A.go = id => { const t = project.texts.find(x => x.id === id); if (t) { selected = { kind: 'text', id }; renderTimeline(); renderAt(t.start + 0.05); } };
     A['in:sub'] = (v, el) => { const t = project.texts.find(x => x.id === el.dataset.id); if (t) t.text = v; };
     A['ch:sub'] = (v, el) => {
@@ -942,6 +951,8 @@ function openTool(tool, refresh) {
       edit(() => { n = fixAll(); });
       toast(`Am învățat: ${learned.map(([a, b]) => `„${a}” → „${b}”`).join(', ')}${n ? `. Am corectat și în alte ${n} locuri.` : ''}`);
     };
+    A['in:hook'] = v => { if (hook) { hook.text = v; renderAt(0.5); } };
+    A['ch:hook'] = (v, el) => { if (!hook) return; edit(() => { hook.text = v; }); el.dataset.orig = v; toast('Titlul e schimbat'); };
     A.delSub = id => edit(() => { project.texts = project.texts.filter(t => t.id !== id); });
     A.addFix = () => {
       const a = $('#fxA').value.trim(), b = $('#fxB').value.trim();
@@ -1013,7 +1024,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 29.12.2026 · v5 (duble, rețeta Dirijor, subtitrări care învață).</p>
+      <p class="hint">Versiunea aplicației: 29.12.2026 · v6 (titlul se corectează din Subtitrări).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1038,8 +1049,8 @@ function openTool(tool, refresh) {
 }
 
 // ================= Auto =================
-const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'fast', style: 'dirijor', cta: '' };
-function autoOpts() { try { return { ...AUTO_DEF, ...JSON.parse(localStorage.getItem('autoOpts') || '{}') }; } catch (e) { return { ...AUTO_DEF }; } }
+const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '' };
+function autoOpts() { try { const st = JSON.parse(localStorage.getItem('autoOpts') || '{}'); if (!st.q2) { st.q2 = 1; st.quality = 'best'; localStorage.setItem('autoOpts', JSON.stringify(st)); } return { ...AUTO_DEF, ...st }; } catch (e) { return { ...AUTO_DEF }; } }
 function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
 
 async function runAuto(ids, extra = {}) {

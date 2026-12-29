@@ -67,7 +67,7 @@ export function planScenes(presetId, T, words, sentences, opts = {}) {
   const hookText = (opts.title || (sentences[0] && sentences[0].text) || '').trim();
   if (hookText) {
     const he = Math.min(3.2, Math.max(2, sentences[0] ? sentences[0].e : 3));
-    scenes.push({ id: id(), type: 'hook', start: 0, end: he, text: hookText.split(/\s+/).slice(0, 10).join(' '), persist: T >= 40 });
+    scenes.push({ id: id(), type: 'hook', start: 0, end: he, text: shortHook(hookText, !!opts.title), persist: T >= 40 });
   }
   // finalul: o singură acțiune
   if (T >= 8) {
@@ -367,4 +367,12 @@ export function keywordIndex(words) {
   let best = -1, bl = 5;
   words.forEach((w, i) => { const n = norm(w); if (n.length > bl && !STOP.has(n)) { best = i; bl = n.length; } });
   return best;
+}
+
+// cârligul scurt: se oprește la prima virgulă sau la 10 cuvinte (titlul scris de mână rămâne întreg)
+function shortHook(t, manual) {
+  if (manual) return t;
+  const w = t.split(/\s+/);
+  const c = w.findIndex((x, i) => i >= 3 && /[,;:.!?]$/.test(x));
+  return (c >= 0 && c < 10 ? w.slice(0, c + 1) : w.slice(0, 10)).join(' ').replace(/[,;:]$/, '');
 }
