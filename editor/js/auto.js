@@ -138,8 +138,19 @@ async function to16k(audio) {
 
 // ---------- Subtitrări cu AI (Whisper, rulează în browser) ----------
 let asrPipe = null, asrModel = '';
+// Întâi încerc ascultarea cuvânt cu cuvânt (fiecare cuvânt cu secunda lui exactă), ca să pot tăia
+// bâlbele și cuvintele repetate din mijlocul frazei. Dacă telefonul nu poate, ascult frază cu frază.
 export async function transcribe(audio, lang, onStatus, quality = 'fast') {
-  const model = quality === 'best' ? 'onnx-community/whisper-small' : 'onnx-community/whisper-base';
+  const base = quality === 'best' ? 'onnx-community/whisper-small' : 'onnx-community/whisper-base';
+  try {
+    return await transcribeWith(base + '_timestamped', 'word', audio, lang, onStatus);
+  } catch (e) {
+    console.warn('ascultare cuvânt cu cuvânt indisponibilă', e);
+    asrPipe = null; asrModel = '';
+    return await transcribeWith(base, 'phrase', audio, lang, onStatus);
+  }
+}
+async function transcribeWith(model, mode, audio, lang, onStatus) {
   if (asrModel !== model) asrPipe = null;
   asrModel = model;
   onStatus && onStatus('Descarc modelul de subtitrare (doar prima dată)…');
@@ -166,15 +177,95 @@ export async function transcribe(audio, lang, onStatus, quality = 'fast') {
     task: 'transcribe',
     chunk_length_s: 30,
     stride_length_s: 5,
-    return_timestamps: true,
+    return_timestamps: mode === 'word' ? 'word' : true,
   });
+  if (mode === 'word') {
+    const ws = (out.chunks || []).map(c => ({ w: (c.text || '').trim(), s: c.timestamp[0], e: c.timestamp[1] ?? c.timestamp[0] + 0.3 }))
+      .filter(x => x.w && !/^\[.*\]$/.test(x.w) && x.s != null);
+    if (!ws.length) throw new Error('fără cuvinte');
+    return wordsToSentences(ws);
+  }
   const chunks = (out.chunks || []).map(c => ({ text: (c.text || '').trim(), s: c.timestamp[0], e: c.timestamp[1] ?? (c.timestamp[0] + 3) }))
     .filter(c => c.text && !/^\[.*\]$/.test(c.text));
   return chunks;
 }
 
+// cuvintele se adună în fraze: la punct, la o pauză mai lungă sau la 18 cuvinte
+export function wordsToSentences(ws) {
+  const out = [];
+  let cur = [];
+  const flush = () => { if (cur.length) out.push({ text: cur.map(x => x.w).join(' '), s: cur[0].s, e: cur[cur.length - 1].e, w: cur }); cur = []; };
+  ws.forEach((x, i) => {
+    if (cur.length && (x.s - cur[cur.length - 1].e > 0.7 || cur.length >= 18)) flush();
+    cur.push(x);
+    if (/[.!?]$/.test(x.w)) flush();
+  });
+  flush();
+  return out;
+}
+
+// Cuvânt cu cuvânt: bâlbe („ăăă”), cuvinte repetate („și și”, „eu cred eu cred”) și cuvinte începute
+// și reluate („gar… garantează”). Scot prima încercare și las ultima, lipite fără gol.
+const WFILL = /^(ă+|î+|mm+|hm+|mhm|aa+|ee+|ăă+|îî+|ah|eh|ăm|îm)$/;
+const COMMON = new Set(['cum', 'tot', 'mai', 'din', 'sau', 'are', 'care', 'cat', 'fie', 'bun', 'sunt', 'asa', 'ori', 'pot', 'vor', 'vin', 'sta', 'fac', 'dar', 'iar', 'noi', 'voi', 'lor', 'ale', 'cel', 'cea', 'unde', 'cand', 'pana', 'prin', 'mod', 'tip', 'om']);
+const REPEAT_OK = new Set(['foarte', 'incet', 'da', 'hai', 'mult', 'tare', 'repede', 'mereu']);
+export function wordCuts(tr) {
+  const ws = [];
+  (tr || []).forEach(c => (c.w || []).forEach(x => ws.push(x)));
+  if (!ws.length) return [];
+  ws.forEach(x => { x.cut = false; });
+  const k = ws.map(x => key(x.w).join(' '));
+  const cuts = [];
+  const cut = (i, j) => { // scoate cuvintele i..j-1, până la începutul cuvântului j
+    for (let q = i; q < j; q++) ws[q].cut = true;
+    const end = j < ws.length ? ws[j].s - 0.03 : ws[j - 1].e;
+    cuts.push([Math.max(0, ws[i].s - 0.02), end]);
+  };
+  for (let i = 0; i < ws.length; i++) {
+    if (ws[i].cut) continue;
+    if (!k[i]) continue;
+    if (WFILL.test(k[i])) { cut(i, i + 1); continue; }
+    let done = false;
+    for (let n = 4; n >= 1 && !done; n--) {
+      if (i + 2 * n > ws.length) continue;
+      let same = true;
+      for (let q = 0; q < n; q++) if (!k[i + q] || k[i + q] !== k[i + n + q]) { same = false; break; }
+      if (!same) continue;
+      if (n === 1 && REPEAT_OK.has(k[i])) continue;
+      if (ws[i + n].s - ws[i + n - 1].e > 1.5) continue;
+      cut(i, i + n); done = true;
+    }
+    if (done) continue;
+    const nx = k[i + 1];
+    if (nx && k[i].length >= 2 && nx.length > k[i].length + 1 && nx.startsWith(k[i]) && ws[i + 1].s - ws[i].e < 1.2 && /[-—…]$|^\S+$/.test(ws[i].w)) {
+      // „gar garantează”: doar dacă fragmentul nu e un cuvânt întreg obișnuit („că” → „căci” nu)
+      if (/[-—…]$/.test(ws[i].w) || (k[i].length >= 3 && !COMMON.has(k[i]))) cut(i, i + 1);
+    }
+  }
+  // frazele rămân cu textul curat
+  (tr || []).forEach(c => {
+    if (!c.w || !c.w.some(x => x.cut)) return;
+    const kept = c.w.filter(x => !x.cut);
+    if (c.w[0].cut && kept.length && /^\p{Lu}/u.test(c.w[0].w)) kept[0].w = kept[0].w.charAt(0).toUpperCase() + kept[0].w.slice(1);
+    c.text = applyFixes(kept.map(x => x.w).join(' '));
+  });
+  return cuts;
+}
+
 // Împarte o frază în grupuri scurte (2–4 cuvinte), cum se vede bine pe telefon
 function captionGroups(chunk, maxWords = 4) {
+  if (chunk.w && chunk.w.length) {
+    const ws = chunk.w.filter(x => !x.cut), out = [];
+    let cur = [];
+    const flush = () => { if (cur.length) out.push({ text: applyFixes(cur.map(x => x.w).join(' ')), s: cur[0].s, e: Math.max(cur[cur.length - 1].e, cur[0].s + 0.3), ws: cur }); cur = []; };
+    for (const x of ws) {
+      cur.push(x);
+      const len = cur.map(y => y.w).join(' ').length;
+      if (cur.length >= maxWords || len >= maxWords * 5 || /[.,!?;:]$/.test(x.w)) flush();
+    }
+    flush();
+    return out;
+  }
   const words = chunk.text.split(/\s+/).filter(Boolean);
   const groups = [];
   let cur = [];
@@ -208,6 +299,22 @@ function overlap(a, b) {
   return c;
 }
 const FILLER = /^(a+|ă+|î+|m+|e+|hm+|mhm|deci|bun|gata|stai|stop)$/;
+// începutul și finalul: videoul pornește pe primul cuvânt adevărat și se oprește după ultimul.
+// Scot zgomotele scurte și izolate de la margini (respirație, foșnet, „gata”, atins microfonul).
+export function trimEdges(segs, tr) {
+  let out = segs.map(x => [...x]);
+  const isNoise = (a, b) => a[1] - a[0] < 0.6 && b && b[0] - a[1] >= 0.4;
+  while (out.length > 1 && isNoise(out[0], out[1])) out.shift();
+  const lastNoise = () => { const z = out[out.length - 1], y = out[out.length - 2]; return z[1] - z[0] < 0.6 && z[0] - y[1] >= 0.4; };
+  while (out.length > 1 && lastNoise()) out.pop();
+  const real = (tr || []).filter(c => !key(c.text).every(w => FILLER.test(w)));
+  if (real.length) {
+    const st = real[0].s - 0.12, en = real[real.length - 1].e + 0.5;
+    if (st > 0.2) out = out.map(([a, b]) => [Math.max(a, st), b]).filter(([a, b]) => b - a > 0.15);
+    out = out.map(([a, b]) => [a, Math.min(b, en)]).filter(([a, b]) => b - a > 0.15);
+  }
+  return out.length ? out : segs;
+}
 export function findTakes(tr, mediaId) {
   tr = tr || [];
   const n = tr.length, next = new Array(n).fill(-1), prev = new Array(n).fill(-1);
@@ -273,15 +380,18 @@ export function direct({ items, music, musicBeats, options, timeline }) {
   const clips = [], overlays = [], texts = [], words = [], sentences = [];
   let mode;
 
+  let nWordCuts = 0;
   if (talking.length) {
     mode = 'talking';
     let zi = 0;
     for (const it of talking) {
       const segs = [];
+      const wc = wordCuts(it.analysis.transcript);
+      nWordCuts += wc.length;
       const groups = findTakes(it.analysis.transcript, it.media.id);
-      const rr = takeRanges(it.analysis.transcript, groups, options.takeChoice);
+      const rr = takeRanges(it.analysis.transcript, groups, options.takeChoice).concat(wc);
       takes.push(...groups);
-      for (const [s, e] of subtract(it.analysis.segments, rr)) {
+      for (const [s, e] of trimEdges(subtract(it.analysis.segments, rr), it.analysis.transcript)) {
         // planurile lungi se rup în două-trei cadre cu încadrare diferită
         const n = Math.max(1, Math.round((e - s) / maxShot));
         const step = (e - s) / n;
@@ -324,6 +434,15 @@ export function direct({ items, music, musicBeats, options, timeline }) {
         const cs = timeline.map(it.media.id, ch.s, clips), ce = timeline.map(it.media.id, ch.e - 0.01, clips);
         if (cs != null || ce != null) sentences.push({ text: ch.text, s: cs ?? ce, e: ce ?? cs });
         for (const g of captionGroups(ch, maxWords)) {
+          if (g.ws) {
+            // cuvinte cu secunda lor: fiecare cuvânt apare exact când e rostit
+            const m = g.ws.map(x => ({ w: x.w, a: timeline.map(it.media.id, x.s + 0.02, clips) ?? timeline.map(it.media.id, (x.s + x.e) / 2, clips), b: timeline.map(it.media.id, x.e - 0.01, clips) })).filter(x => x.a != null || x.b != null);
+            if (!m.length) continue;
+            const s = m[0].a ?? m[0].b, e = Math.max(s + 0.3, m[m.length - 1].b ?? m[m.length - 1].a);
+            m.forEach(x => words.push({ w: x.w, t: x.a ?? x.b }));
+            texts.push({ id: uid(), text: g.text, start: s, end: e, style: 'caption', x: 0.5, y: 0.72, size: 1, color: '#ffffff', accent: '#ffd400' });
+            continue;
+          }
           const a = timeline.map(it.media.id, g.s, clips);
           const b = timeline.map(it.media.id, g.e - 0.01, clips);
           const mid = timeline.map(it.media.id, (g.s + g.e) / 2, clips);
@@ -368,7 +487,7 @@ export function direct({ items, music, musicBeats, options, timeline }) {
 
   const musicCfg = music ? { mediaId: music.id, volume: P ? P.music : (mode === 'talking' ? 0.14 : 0.9), offset: 0 } : null;
   sentences.sort((a, b) => a.s - b.s); words.sort((a, b) => a.t - b.t);
-  return { mode, clips, overlays, texts, words, sentences, takes, music: musicCfg, look: P ? P.look : (mode === 'talking' ? 'clar' : 'vivid') };
+  return { mode, clips, overlays, texts, words, sentences, takes, wordCuts: nWordCuts, music: musicCfg, look: P ? P.look : (mode === 'talking' ? 'clar' : 'vivid') };
 }
 
 // ---------- Corecturi învățate ----------

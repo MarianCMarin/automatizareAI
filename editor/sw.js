@@ -1,6 +1,6 @@
 // Ține aplicația disponibilă și fără internet.
-const CACHE = 'regizor-v5';
-const FILES = ['./', 'index.html', 'style.css', 'js/app.js', 'js/auto.js', 'js/db.js', 'js/styles.js', 'js/lexicon.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'regizor-v8';
+const FILES = ['./', 'index.html', 'style.css', 'js/app.js', 'js/auto.js', 'js/db.js', 'js/styles.js', 'js/lexicon.js', 'js/lexicon_ai.js', 'js/formats.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
