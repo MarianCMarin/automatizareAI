@@ -324,6 +324,7 @@ function draw(t) {
   for (const tx of project.texts) {
     if (t < tx.start || t >= tx.end) continue;
     if (L && (L.scene.type === 'end' || L.scene.type === 'kw' || L.nocap) && tx.style === 'caption') continue;
+    if (styled && tx.style === 'caption' && project.scenes.some(q => q.type === 'quote' && t >= q.start && t < q.end)) continue;
     drawText(tx, t, L && L.mode !== 'kw' && L.mode !== 'phone' ? 0.88 : null, L && L.mode === 'full' && !L.dark);
   }
   if (fx.black) fill('source-over', '#000000', fx.black);
@@ -681,7 +682,7 @@ function renderTimeline() {
     s += d;
   });
   $('#trMain').innerHTML = html;
-  const SC = { hook: 'Cârlig', steps: 'Pași', fact: 'Cifră', concept: 'Obiect', kw: 'Cuvânt', end: 'Final', card: 'Idee', photo: 'Foto', phone: 'Telefon' };
+  const SC = { quote: 'Replică', hook: 'Cârlig', steps: 'Pași', fact: 'Cifră', concept: 'Obiect', kw: 'Cuvânt', end: 'Final', card: 'Idee', photo: 'Foto', phone: 'Telefon' };
   $('#trOver').innerHTML = (project.scenes || []).filter(s => SC[s.type]).map(s => `<div class="blk scn${selected && selected.id === s.id ? ' sel' : ''}" data-k="scene" data-id="${s.id}" style="left:${X(s.start)}px;width:${Math.max(4, (s.end - s.start) * pps)}px">${SC[s.type]}${s.label ? ': ' + esc(s.label) : ''}</div>`).join('') + project.overlays.map(o => `<div class="blk${selected && selected.id === o.id ? ' sel' : ''}" data-k="over" data-id="${o.id}" style="left:${X(o.start)}px;width:${Math.max(4, (o.out - o.in) * pps)}px">▣ ${esc(media.get(o.mediaId)?.name || '')}</div>`).join('');
   $('#trText').innerHTML = project.texts.map(t => `<div class="blk${selected && selected.id === t.id ? ' sel' : ''}" data-k="text" data-id="${t.id}" style="left:${X(t.start)}px;width:${Math.max(4, (t.end - t.start) * pps)}px">${esc(t.text)}</div>`).join('');
   const mm = project.music && media.get(project.music.mediaId);
@@ -928,7 +929,7 @@ function openTool(tool, refresh) {
     return;
   }
   if (tool === 'scenes') {
-    const NAMES = { card: 'Cartonașul cu ideea', photo: 'Fotografie reală (jumătate de ecran)', kw: 'Cuvântul uriaș', hook: 'Cârligul (primele secunde)', steps: 'Pașii pe ecran plin', fact: 'Cifra (ecran împărțit)', concept: 'Obiectul pe ecran plin', end: 'Finalul', chapters: 'Capitolele', metaphor: 'Metafora (iconița care ține tot clipul)', progress: 'Bara de progres', phone: 'Filmarea intră în telefon' };
+    const NAMES = { quote: 'Replica în balon', card: 'Cartonașul cu ideea', photo: 'Fotografie reală (jumătate de ecran)', kw: 'Cuvântul uriaș', hook: 'Cârligul (primele secunde)', steps: 'Pașii pe ecran plin', fact: 'Cifra (ecran împărțit)', concept: 'Obiectul pe ecran plin', end: 'Finalul', chapters: 'Capitolele', metaphor: 'Metafora (iconița care ține tot clipul)', progress: 'Bara de progres', phone: 'Filmarea intră în telefon' };
     const sc = (project.scenes || []).slice().sort((a, b) => a.start - b.start);
     const field = s => s.type === 'hook' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="text" value="${esc(s.text)}">`
       : s.type === 'end' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="cta" value="${esc(s.cta)}">`
@@ -1076,7 +1077,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 29.12.2026 · v8 (formatele Studio, Panou și Listă; monede 1-2-3, telefon, schemă luminoasă; din montajele de pe laptop: banda coral la tăieturi, cifrele care se numără, altă lume la fiecare idee).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v9 (taie și bâlbele nescrise dintre cuvinte, imaginile se schimbă la cel mult 3 s, cuvintele englezești rămân în engleză).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1179,7 +1180,7 @@ async function runAuto(ids, extra = {}) {
     const saved = ids.reduce((a, id) => a + (media.get(id).type === 'video' ? media.get(id).duration : 0), 0) - totalDur();
     const ns = (project.scenes || []).filter(s => ['steps', 'fact', 'concept', 'card', 'photo', 'kw'].includes(s.type)).length;
     const nt = (r.takes || []).length;
-    toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze` : ''}${nt ? `, ${nt} fraze cu duble (am păstrat ultima)` : ''}${r.wordCuts ? `, ${r.wordCuts} bâlbe și cuvinte repetate` : ''}${ns ? `, ${ns} scene pe ecran` : ''}` : `Gata montajul pe ritm: ${fmt(totalDur())}`);
+    toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze` : ''}${nt ? `, ${nt} fraze cu duble (am păstrat ultima)` : ''}${r.wordCuts ? `, ${r.wordCuts} bâlbe și cuvinte repetate` : ''}${ns ? `, ${ns} scene pe ecran` : ''}${heard()}` : `Gata montajul pe ritm: ${fmt(totalDur())}`);
     if (o.review && project.texts.some(t => t.style === 'caption')) { openTool('subs'); toast('Verifică subtitrările, apoi apasă „Exportă”'); }
     else if (o.autoExport && !extra.noExport) setTimeout(() => exportVideo(1920), 600);
   } catch (e) {
@@ -1190,6 +1191,12 @@ async function runAuto(ids, extra = {}) {
 }
 
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
+// spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
+function heard() {
+  const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
+  if (!tr.length) return '';
+  return tr.some(c => c.w && c.w.length) ? '. Am ascultat cuvânt cu cuvânt.' : '. Atenție: telefonul a ascultat doar frază cu frază, așa că bâlbele din mijlocul frazelor nu le pot tăia. Alege „Cea mai bună” la calitatea subtitrărilor sau încearcă din Chrome.';
+}
 function getMyWords() { try { return JSON.parse(localStorage.getItem('myWords') || '{}'); } catch (e) { return {}; } }
 function setMyWords(o) { localStorage.setItem('myWords', JSON.stringify(o)); }
 // ================= Imagini reale =================

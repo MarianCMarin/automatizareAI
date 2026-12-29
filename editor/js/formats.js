@@ -5,7 +5,7 @@ import { PRESETS, draw, keywordIndex } from './styles.js';
 const { ease, clamp, FONT, SERIF, rr, icon, wrap, appear, countUp } = draw;
 
 export const FORMATS = { clasic: 'Clasic (tu pe tot ecranul)', studio: 'Studio (sus ilustrația, jos tu)', panou: 'Panou (fraza sus, panoul ideii, tu jos)', lista: 'Listă (tu în cadru, ideile numerotate)' };
-const VIS = ['card', 'photo', 'concept', 'fact', 'steps', 'kw'];
+const VIS = ['card', 'photo', 'concept', 'fact', 'steps', 'kw', 'quote', 'phone'];
 
 function dots(ctx, W, H, y0, y1, color, step) {
   ctx.fillStyle = color;
@@ -69,11 +69,11 @@ function stage(ctx, s, t, cx, cy, box, u, C, getImg, onDark, sentence) {
       ctx.fillStyle = act ? '#FFFFFF' : fg; ctx.font = FONT(800, u * 0.04); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), x0, y + u * 0.003);
       ctx.textAlign = 'left'; ctx.font = FONT(act ? 800 : 600, u * 0.05); ctx.globalAlpha = a * q * (act ? 1 : 0.6); ctx.fillStyle = fg; ctx.fillText(it.label, x0 + u * 0.07, y, box * 1.3);
     });
-  } else if (s && s.type === 'kw') {
+  } else if (s && (s.type === 'kw' || s.type === 'quote')) {
     ctx.translate(cx, cy); ctx.scale(0.6 + 0.4 * spring, 0.6 + 0.4 * spring);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = fg;
-    let fs = box * 0.3; ctx.font = FONT(800, fs); while (ctx.measureText(s.label).width > box * 1.5 && fs > 10) { fs *= 0.9; ctx.font = FONT(800, fs); }
-    ctx.fillText(s.label, 0, 0); ctx.fillStyle = C.strong; rr(ctx, -box * 0.3, fs * 0.6, box * 0.6 * appear(t, s.start + 0.15, 0.4), u * 0.01, u * 0.005); ctx.fill();
+    let fs = box * 0.3; ctx.font = FONT(800, fs); while (ctx.measureText(s.label.toUpperCase()).width > box * 1.5 && fs > 10) { fs *= 0.9; ctx.font = FONT(800, fs); }
+    ctx.fillText(s.label.toUpperCase(), 0, 0); ctx.fillStyle = C.strong; rr(ctx, -box * 0.3, fs * 0.6, box * 0.6 * appear(t, s.start + 0.15, 0.4), u * 0.01, u * 0.005); ctx.fill();
   } else if (s) {
     // cartonaș / obiect: dala cu iconița, care sare în cadru, și numele ideii dedesubt
     const bob = Math.sin((t - s.start) * 3) * u * 0.008;
@@ -103,7 +103,8 @@ function stage(ctx, s, t, cx, cy, box, u, C, getImg, onDark, sentence) {
 
 export function drawFormat(ctx, W, H, t, presetId, fmt, d) {
   const P = PRESETS[presetId] || PRESETS.dirijor, C = P.colors, u = Math.min(W, H * 0.5625);
-  const s = activeVisual(d.scenes, t), w = spoken(d.words, t);
+  let s = activeVisual(d.scenes, t); if (s && s.type === 'phone') s = null;
+  const w = spoken(d.words, t);
   const sentence = (d.sentences || []).find(x => t >= x.s && t < x.e + 0.3);
   if (sentence) sentence.said = (d.words || []).filter(x => x.t >= sentence.s - 0.05 && x.t <= t && x.t <= sentence.e + 0.05).map(x => x.w).join(' ');
   if (fmt === 'panou') return panou(ctx, W, H, t, u, C, d, s, w, sentence);
@@ -182,7 +183,7 @@ function panou(ctx, W, H, t, u, C, d, s, w, sentence) {
   ctx.strokeStyle = 'rgba(15,76,74,.07)'; ctx.lineWidth = 1;
   for (let x = 0; x < W; x += u * 0.045) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y < H; y += u * 0.045) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-  const ideas = (d.scenes || []).filter(x => VIS.includes(x.type)).sort((a, b) => a.start - b.start);
+  const ideas = (d.scenes || []).filter(x => VIS.includes(x.type) && x.type !== 'phone').sort((a, b) => a.start - b.start);
   let idx = -1; ideas.forEach((x, i) => { if (t >= x.start - 0.05) idx = i; });
   const cur = idx >= 0 ? ideas[idx] : null;
   // jos: vorbitorul, într-un cadru rotunjit cu contur petrol
@@ -238,7 +239,7 @@ function panou(ctx, W, H, t, u, C, d, s, w, sentence) {
   const ix = px + pw / 2, iy = py + ph * 0.62, ib = Math.min(pw * 0.42, ph * 0.62);
   ctx.save(); ctx.beginPath(); rr(ctx, px, py + u * 0.17, pw, ph - u * 0.17, u * 0.04); ctx.clip();
   if (cur && cur.type === 'photo' && cur.mediaId && d.getImg(cur.mediaId)) stage(ctx, cur, t, ix, iy, ib * 0.9, u, C, d.getImg, false, null);
-  else if (cur && ['steps', 'fact', 'kw'].includes(cur.type)) stage(ctx, cur, t, ix, iy, ib, u, C, d.getImg, false, null);
+  else if (cur && ['steps', 'fact', 'kw', 'quote'].includes(cur.type)) stage(ctx, cur, t, ix, iy, ib, u, C, d.getImg, false, null);
   else {
     // casetele: fraza spusă se scrie în panou, ca un text pe care îl compune un asistent
     ctx.fillStyle = '#F6F1EA'; rr(ctx, px + u * 0.04, py + u * 0.18, pw - u * 0.08, ph - u * 0.22, u * 0.03); ctx.fill();

@@ -242,6 +242,18 @@ export function wordCuts(tr) {
       if (/[-—…]$/.test(ws[i].w) || (k[i].length >= 3 && !COMMON.has(k[i]))) cut(i, i + 1);
     }
   }
+  // golurile dintre cuvinte: Whisper nu scrie bâlbele, începuturile abandonate și „ăăă”-urile, dar ele se aud.
+  // Tot ce stă între două cuvinte scrise, mai mult de 0,3 s, se scoate (liniște sau bâlbă nescrisă).
+  const kept = ws.filter(x => !x.cut);
+  for (let i = 0; i + 1 < kept.length; i++) {
+    const a = kept[i], b = kept[i + 1];
+    if (b.s - a.e > 0.3) cuts.push([a.e + 0.06, b.s - 0.06]);
+  }
+  // un cuvânt scurt întins pe mai mult de 1,2 s ascunde de obicei o bâlbă lipită de el: păstrez doar finalul lui
+  for (const x of kept) {
+    const exp = 0.12 + 0.075 * key(x.w).join('').length;
+    if (x.e - x.s > Math.max(1.2, exp * 2.5)) cuts.push([x.s - 0.02, x.e - exp - 0.08]);
+  }
   // frazele rămân cu textul curat
   (tr || []).forEach(c => {
     if (!c.w || !c.w.some(x => x.cut)) return;
@@ -519,8 +531,57 @@ export function learnFix(oldText, newText) {
 }
 
 const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Cuvintele englezești pe care Whisper (pus pe română) le scrie cum se aud: „risărci” → „research”.
+// Corecturile tale au întâietate; lista se completează singură din ce corectezi tu.
+const deacc = w => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const EN = {
+  'risarci': 'research', 'risarciul': 'research-ul', 'riserci': 'research', 'riseci': 'research', 'risarch': 'research', 'ri sarci': 'research', 'ri serci': 'research', 'risorci': 'research',
+  'promt': 'prompt', 'promptul': 'prompt-ul', 'prompturi': 'prompt-uri', 'promturi': 'prompt-uri',
+  'ceat gpt': 'ChatGPT', 'ciat gpt': 'ChatGPT', 'chat gpt': 'ChatGPT', 'cet gpt': 'ChatGPT', 'ceatgpt': 'ChatGPT', 'chatgpt': 'ChatGPT', 'ceat gi pi ti': 'ChatGPT', 'ciat gi pi ti': 'ChatGPT',
+  'clod': 'Claude', 'clodul': 'Claude', 'claud': 'Claude', 'cloud cod': 'Claude Code', 'clod cod': 'Claude Code', 'claude cod': 'Claude Code',
+  'uorcflou': 'workflow', 'uorcflouri': 'workflow-uri', 'workflo': 'workflow', 'uorc flou': 'workflow',
+  'fidbec': 'feedback', 'fidbek': 'feedback', 'fid bec': 'feedback', 'dedlain': 'deadline', 'ded lain': 'deadline',
+  'biznis': 'business', 'biznisul': 'business-ul', 'bizniz': 'business', 'startap': 'startup', 'startapuri': 'startup-uri',
+  'onlain': 'online', 'oflain': 'offline', 'imeil': 'email', 'imeiluri': 'email-uri', 'imeilul': 'email-ul', 'meil': 'mail', 'meiluri': 'mail-uri',
+  'cetbot': 'chatbot', 'ceatbot': 'chatbot', 'ciatbot': 'chatbot', 'cet bot': 'chatbot',
+  'lid': 'lead', 'liduri': 'lead-uri', 'liduri': 'lead-uri', 'fanel': 'funnel', 'fanelul': 'funnel-ul', 'rils': 'reels', 'rilsuri': 'reels', 'riluri': 'reels',
+  'deshbord': 'dashboard', 'desbord': 'dashboard', 'softuer': 'software', 'softuerul': 'software-ul', 'hardur': 'hardware',
+  'contentul': 'content-ul', 'creator': 'creator', 'influenser': 'influencer', 'branding': 'branding', 'brendul': 'brandul', 'brend': 'brand',
+  'tiktoc': 'TikTok', 'tic toc': 'TikTok', 'tik tok': 'TikTok', 'iutub': 'YouTube', 'iu tub': 'YouTube', 'youtub': 'YouTube', 'lincdin': 'LinkedIn', 'lincdinul': 'LinkedIn', 'linkdin': 'LinkedIn', 'linked in': 'LinkedIn', 'insta': 'Insta', 'fesbuc': 'Facebook', 'feisbuc': 'Facebook', 'feisbuk': 'Facebook',
+  'gugal': 'Google', 'gugăl': 'Google', 'notion': 'Notion', 'noșăn': 'Notion', 'noșan': 'Notion', 'zapier': 'Zapier', 'zepier': 'Zapier', 'meic': 'Make', 'en eit en': 'n8n', 'n eit n': 'n8n', 'naitn': 'n8n',
+  'ei ai': 'AI', 'ei ai-ul': 'AI-ul', 'lidurile': 'lead-urile', 'lidurilor': 'lead-urilor', 'eiai': 'AI', 'ei-ai': 'AI', 'ai-ul': 'AI-ul', 'ei aiul': 'AI-ul', 'eiaiul': 'AI-ul',
+  'agentic': 'agentic', 'tasc': 'task', 'tascuri': 'task-uri', 'taskuri': 'task-uri', 'skil': 'skill', 'skiluri': 'skill-uri', 'schil': 'skill', 'schiluri': 'skill-uri',
+  'tul': 'tool', 'tuluri': 'tool-uri', 'aplicesan': 'application', 'api': 'API', 'ei pi ai': 'API', 'saas': 'SaaS', 'sas': 'SaaS',
+  'autopailat': 'autopilot', 'otopailot': 'autopilot', 'autopailot': 'autopilot', 'mitingul': 'meeting-ul', 'miting': 'meeting', 'coll': 'call', 'col': 'call', 'colul': 'call-ul',
+  'tărget': 'target', 'targhet': 'target', 'tarket': 'target', 'cijamp': 'CTA', 'si ti ei': 'CTA', 'hucul': 'hook-ul', 'huc': 'hook', 'hook': 'hook', 'storitelling': 'storytelling', 'stori teling': 'storytelling', 'storiteling': 'storytelling',
+  'ingeigment': 'engagement', 'engheigment': 'engagement', 'reach': 'reach', 'rici': 'reach', 'vairal': 'viral', 'trending': 'trending', 'trendin': 'trending',
+  'fridom': 'freedom', 'freelancer': 'freelancer', 'frilanser': 'freelancer', 'coaci': 'coach', 'couci': 'coach', 'couciing': 'coaching', 'coucing': 'coaching', 'mindset': 'mindset', 'maindset': 'mindset',
+  'aplicatia ei ai': 'aplicația AI', 'machin lerning': 'machine learning', 'masin lerning': 'machine learning', 'dip lerning': 'deep learning',
+};
+function applyEN(text) {
+  const toks = text.split(/(\s+)/);
+  const bare = t => deacc(norm(t));
+  const keep = (tok, v) => { const m = tok.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u); let r = v; if (m[2][0] && m[2][0] === m[2][0].toUpperCase() && m[2][0] !== m[2][0].toLowerCase() && r[0] === r[0].toLowerCase()) r = r[0].toUpperCase() + r.slice(1); return m[1] + r + m[3]; };
+  const out = [];
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    if (/^\s+$/.test(t) || !t) { out.push(t); continue; }
+    // două, trei, patru cuvinte lipite („ceat gi pi ti”)
+    let hit = false;
+    for (let n = 4; n >= 2 && !hit; n--) {
+      const idx = []; for (let j = i; j < toks.length && idx.length < n; j++) if (!/^\s*$/.test(toks[j])) idx.push(j);
+      if (idx.length < n) continue;
+      const k = idx.map(j => bare(toks[j])).join(' ');
+      if (EN[k]) { const last = toks[idx[n - 1]]; const tail = (last.match(/[^\p{L}\p{N}]*$/u) || [''])[0]; out.push(keep(t, EN[k]).replace(/[^\p{L}\p{N}-]*$/u, '') + tail); i = idx[n - 1]; hit = true; }
+    }
+    if (hit) continue;
+    const k = bare(t);
+    out.push(EN[k] && EN[k] !== k ? keep(t, EN[k]) : t);
+  }
+  return out.join('');
+}
 export function applyFixes(text, fixes = getFixes()) {
-  let out = text;
+  let out = applyEN(text);
   // întâi expresiile din mai multe cuvinte
   for (const k of Object.keys(fixes).filter(k => k.includes(' ')).sort((x, y) => y.length - x.length)) {
     const re = new RegExp('(^|[^\\p{L}\\p{N}])' + k.split(' ').map(escRe).join('[^\\p{L}\\p{N}]+') + '(?=$|[^\\p{L}\\p{N}])', 'giu');
