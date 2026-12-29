@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0d0d10">
+<meta name="theme-color" content="#070b14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="robots" content="noindex">
@@ -15,28 +15,35 @@
 </head>
 <body>
 <header id="top">
-  <h1>Pilot crypto</h1>
-  <div id="status">Se încarcă prețurile…</div>
+  <div class="brand"><img src="icon.svg" alt=""><div><b>Pilot crypto</b><small>semnale · cotații reale</small></div></div>
+  <div id="status">Se încarcă…</div>
 </header>
 <main>
-  <section id="signals"></section>
-  <section id="chart" hidden>
-    <div id="chartTabs" class="seg"></div>
+  <section id="azi">
+    <div id="aziDyn"></div>
+    <h3>Calendar economic</h3>
+    <div id="tvEvents" class="tvbox"></div>
+    <h3>Știri crypto</h3>
+    <div id="tvNews" class="tvbox"></div>
+  </section>
+  <section id="semnale" hidden></section>
+  <section id="grafic" hidden>
+    <div id="chartTabs" class="chips"></div>
+    <div id="chartIv" class="seg"></div>
     <div id="tvChart" class="tv"></div>
-    <h3>Părerea TradingView pe 1h</h3>
-    <p class="note">Rezumatul indicatorilor TradingView. E informativ: nu e testat în proiectul tău și nu deschide poziții.</p>
+    <h3>Părerea TradingView</h3>
+    <p class="note">Rezumatul indicatorilor TradingView. Informativ: nu e testat în proiectul tău și nu deschide poziții.</p>
     <div id="tvTech"></div>
   </section>
-  <section id="sim" hidden></section>
-  <section id="real" hidden></section>
-  <section id="settings" hidden></section>
+  <section id="auto" hidden></section>
+  <section id="profil" hidden></section>
 </main>
 <nav>
-  <button data-tab="signals" class="on"><span>📡</span>Semnale</button>
-  <button data-tab="chart"><span>📈</span>Grafic</button>
-  <button data-tab="sim"><span>🧪</span>Simulare</button>
-  <button data-tab="real"><span>💸</span>Real</button>
-  <button data-tab="settings"><span>⚙️</span>Setări</button>
+  <button data-tab="azi" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Azi</button>
+  <button data-tab="semnale"><svg viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20V4"/></svg>Semnale</button>
+  <button data-tab="grafic"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 8-9"/><path d="M15 6h5v5"/></svg>Grafic</button>
+  <button data-tab="auto"><svg viewBox="0 0 24 24"><path d="M4 15l4-4 4 3 7-7"/><circle cx="19" cy="7" r="2"/><path d="M4 20h16"/></svg>Auto-trade</button>
+  <button data-tab="profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profil</button>
 </nav>
 <script src="js/pilot.js"></script>
 <script src="js/app.js"></script>
