@@ -7,15 +7,15 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="robots" content="noindex">
-<title>Pilot crypto — semnale și simulare</title>
+<title>Crypto AI — semnale și simulare</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header id="top">
-  <div class="brand"><img src="icon.svg" alt=""><div><b>Pilot crypto</b><small>semnale · cotații reale</small></div></div>
+  <div class="brand"><img src="icon.svg" alt=""><div><b>Crypto AI</b><small>semnale · cotații reale</small></div></div>
   <div id="status">Se încarcă…</div>
 </header>
 <main>
@@ -30,9 +30,9 @@
   <section id="grafic" hidden>
     <div id="chartTabs" class="chips"></div>
     <div id="chartIv" class="seg"></div>
-    <canvas id="liveChart"></canvas>
+    <div id="liveChart"></div>
     <div id="chartInfo" class="chartinfo"></div>
-    <p class="note">Lumânări live din aceleași prețuri ca semnalele. <span style="color:#f5c451">EMA50</span> și <span style="color:#7aa2ff">EMA200</span> (trendul pilotului). Liniile punctate: intrarea, stopul și parțialul poziției deschise pe 1h. Atinge graficul ca să vezi o lumânare.</p>
+    <p class="note">Grafic TradingView Lightweight Charts, live la 5 s, cu aceleași prețuri ca semnalele: EMA 20/50/100/200, volum, RSI 14 și MACD (12, 26, 9), ca pe TradingView. Liniile punctate: intrarea, stopul și parțialul poziției deschise pe 1h. Trage ca să derulezi, ciupește ca să mărești, atinge o lumânare ca să vezi valorile.</p>
     <button class="btn ghost" data-act="tv">Grafic avansat TradingView</button>
     <div id="tvChart" class="tv" hidden></div>
     <h3>Părerea TradingView</h3>
@@ -49,7 +49,8 @@
   <button data-tab="auto"><svg viewBox="0 0 24 24"><path d="M4 15l4-4 4 3 7-7"/><circle cx="19" cy="7" r="2"/><path d="M4 20h16"/></svg>Auto-trade</button>
   <button data-tab="profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profil</button>
 </nav>
-<script src="js/pilot.js?v=5"></script>
-<script src="js/app.js?v=5"></script>
+<script src="js/vendor/lightweight-charts.standalone.production.js"></script>
+<script src="js/pilot.js?v=6"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>
