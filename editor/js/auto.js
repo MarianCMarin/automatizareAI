@@ -137,8 +137,11 @@ async function to16k(audio) {
 }
 
 // ---------- Subtitrări cu AI (Whisper, rulează în browser) ----------
-let asrPipe = null;
-export async function transcribe(audio, lang, onStatus) {
+let asrPipe = null, asrModel = '';
+export async function transcribe(audio, lang, onStatus, quality = 'fast') {
+  const model = quality === 'best' ? 'onnx-community/whisper-small' : 'onnx-community/whisper-base';
+  if (asrModel !== model) asrPipe = null;
+  asrModel = model;
   onStatus && onStatus('Descarc modelul de subtitrare (doar prima dată)…');
   if (!asrPipe) {
     const tf = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
@@ -151,9 +154,9 @@ export async function transcribe(audio, lang, onStatus) {
     let device = 'wasm';
     if (navigator.gpu) { try { if (await navigator.gpu.requestAdapter()) device = 'webgpu'; } catch (e) {} }
     try {
-      asrPipe = await tf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { ...opts, device, dtype: device === 'webgpu' ? { encoder_model: 'fp32', decoder_model_merged: 'q4' } : 'q8' });
+      asrPipe = await tf.pipeline('automatic-speech-recognition', model, { ...opts, device, dtype: device === 'webgpu' ? { encoder_model: 'fp32', decoder_model_merged: 'q4' } : 'q8' });
     } catch (e) {
-      asrPipe = await tf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { ...opts, device: 'wasm', dtype: 'q8' });
+      asrPipe = await tf.pipeline('automatic-speech-recognition', model, { ...opts, device: 'wasm', dtype: 'q8' });
     }
   }
   onStatus && onStatus('Ascult ce se spune și scriu subtitrările…');
@@ -285,4 +288,51 @@ export function direct({ items, music, musicBeats, options, timeline }) {
 
   const musicCfg = music ? { mediaId: music.id, volume: mode === 'talking' ? 0.14 : 0.9, offset: 0 } : null;
   return { mode, clips, overlays, texts, music: musicCfg, look: mode === 'talking' ? 'clar' : 'vivid' };
+}
+
+// ---------- Corecturi învățate ----------
+// Când corectezi un cuvânt în subtitrări, aplicația ține minte și îl repară singură data viitoare.
+const norm = w => w.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+export function getFixes() { try { return JSON.parse(localStorage.getItem('fixes') || '{}'); } catch (e) { return {}; } }
+export function setFixes(f) { localStorage.setItem('fixes', JSON.stringify(f)); }
+
+// Compară textul vechi cu cel corectat și reține ce s-a schimbat
+export function learnFix(oldText, newText) {
+  const a = oldText.trim().split(/\s+/).filter(Boolean), b = newText.trim().split(/\s+/).filter(Boolean);
+  const fixes = getFixes(), learned = [];
+  if (a.length === b.length) {
+    a.forEach((w, i) => {
+      const k = norm(w), v = norm(b[i]) ? b[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '') : '';
+      if (k && v && k !== norm(v)) { fixes[k] = v; learned.push([k, v]); }
+    });
+  } else if (a.length && b.length) {
+    // păstrează doar partea schimbată din mijloc
+    let i = 0, ja = a.length, jb = b.length;
+    while (i < ja && i < jb && norm(a[i]) === norm(b[i])) i++;
+    while (ja > i && jb > i && norm(a[ja - 1]) === norm(b[jb - 1])) { ja--; jb--; }
+    const k = a.slice(i, ja).map(norm).filter(Boolean).join(' ');
+    const v = b.slice(i, jb).join(' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    if (k && v && ja - i <= 4) { fixes[k] = v; learned.push([k, v]); }
+  }
+  if (learned.length) setFixes(fixes);
+  return learned;
+}
+
+const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function applyFixes(text, fixes = getFixes()) {
+  let out = text;
+  // întâi expresiile din mai multe cuvinte
+  for (const k of Object.keys(fixes).filter(k => k.includes(' ')).sort((x, y) => y.length - x.length)) {
+    const re = new RegExp('(^|[^\\p{L}\\p{N}])' + k.split(' ').map(escRe).join('[^\\p{L}\\p{N}]+') + '(?=$|[^\\p{L}\\p{N}])', 'giu');
+    out = out.replace(re, (m, pre) => pre + fixes[k]);
+  }
+  return out.split(/(\s+)/).map(tok => {
+    const k = norm(tok);
+    if (!k || !(k in fixes) || k.includes(' ')) return tok;
+    const m = tok.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u);
+    let v = fixes[k];
+    if (m[2][0] && m[2][0] === m[2][0].toUpperCase() && m[2][0] !== m[2][0].toLowerCase()) v = v[0].toUpperCase() + v.slice(1);
+    if (m[2] === m[2].toUpperCase() && m[2].length > 1) v = v.toUpperCase();
+    return m[1] + v + m[3];
+  }).join('');
 }

@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { decodeAudio, mono, envelope, detectSpeech, detectBeats, transcribe, direct } from './auto.js';
+import { decodeAudio, mono, envelope, detectSpeech, detectBeats, transcribe, direct, learnFix, applyFixes, getFixes, setFixes } from './auto.js';
 
 // ================= Bază =================
 const $ = s => document.querySelector(s);
@@ -692,7 +692,7 @@ sheetBody.addEventListener('input', e => {
   f(e.target.type === 'checkbox' ? e.target.checked : e.target.value, e.target);
   renderTimeline(); renderAt(cur, false); save();
 });
-sheetBody.addEventListener('change', () => { inputHist = false; });
+sheetBody.addEventListener('change', e => { inputHist = false; const f = sheetActions['ch:' + e.target.dataset.i]; if (f) f(e.target.value, e.target); });
 
 const chips = (act, list, val) => `<div class="row">${list.map(([v, l]) => `<button class="chip${String(v) === String(val) ? ' on' : ''}" data-a="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
 const COLORS = ['#ffffff', '#ffd400', '#ff3b5c', '#4de1ff', '#7bff6a', '#000000'];
@@ -711,6 +711,8 @@ function openTool(tool, refresh) {
       <div class="lbl">Ritm</div>${chips('pace', [['calm', 'Calm'], ['normal', 'Normal'], ['rapid', 'Rapid']], o.pace)}
       <label class="toggle">Subtitrări automate (AI) <input type="checkbox" data-i="captions" ${o.captions ? 'checked' : ''}></label>
       <div class="lbl">Limba</div>${chips('lang', [['ro', 'Română'], ['en', 'English']], o.lang)}
+      <div class="lbl">Calitatea subtitrărilor</div>${chips('quality', [['fast', 'Rapidă'], ['best', 'Cea mai bună (mai lent)']], o.quality)}
+      <label class="toggle">Lasă-mă să verific subtitrările înainte de export <input type="checkbox" data-i="review" ${o.review ? 'checked' : ''}></label>
       <div class="lbl">Titlu la început (opțional)</div>
       <input type="text" data-i="title" value="${esc(o.title || '')}" placeholder="Îl scot singur din ce spui, dacă îl lași gol">
       <label class="toggle">Exportă singur la final <input type="checkbox" data-i="autoExport" ${o.autoExport ? 'checked' : ''}></label>
@@ -721,6 +723,8 @@ function openTool(tool, refresh) {
       <p class="hint">Totul se face pe telefon. Pentru subtitrări descarc o singură dată un model (~80 MB), apoi merge și fără internet.</p>`);
     A.pace = v => { setAutoOpts({ pace: v }); refreshSheet(); };
     A.lang = v => { setAutoOpts({ lang: v }); refreshSheet(); };
+    A.quality = v => { setAutoOpts({ quality: v }); refreshSheet(); };
+    A['in:review'] = v => setAutoOpts({ review: v });
     A['in:captions'] = v => setAutoOpts({ captions: v });
     A['in:autoExport'] = v => setAutoOpts({ autoExport: v });
     A['in:title'] = v => setAutoOpts({ title: v });
@@ -790,6 +794,7 @@ function openTool(tool, refresh) {
     const t = selText();
     openSheet(tool, 'Text', `
       <div class="row"><button class="act" data-a="add">＋ Text nou aici</button><button class="act" data-a="addTitle">＋ Titlu aici</button></div>
+      <div class="row"><button class="act" data-a="subs">📝 Verifică și corectează subtitrările</button></div>
       ${t ? `
       <textarea data-i="txt">${esc(t.text)}</textarea>
       <div class="lbl">Stil</div>${chips('style', [['caption', 'Subtitrare'], ['title', 'Titlu'], ['plain', 'Simplu']], t.style)}
@@ -808,6 +813,7 @@ function openTool(tool, refresh) {
     });
     A.add = () => add('caption');
     A.addTitle = () => add('title');
+    A.subs = () => openTool('subs');
     A.style = v => edit(() => { T().style = v; });
     A.color = v => edit(() => { T().color = v; });
     A.accent = v => edit(() => { T().accent = v; });
@@ -818,6 +824,43 @@ function openTool(tool, refresh) {
     A.delAll = () => edit(() => { project.texts = []; });
     A['in:txt'] = v => { T().text = v; };
     A['in:size'] = v => { T().size = +v; };
+    return;
+  }
+  if (tool === 'subs') {
+    const subs = project.texts.filter(t => t.style === 'caption').sort((a, b) => a.start - b.start);
+    const fx = Object.entries(getFixes());
+    openSheet(tool, '📝 Subtitrări', `
+      <p class="hint">Atinge ora ca să vezi locul. Corectează direct în căsuță. Ce corectezi o dată, țin minte: repar și în restul videoului, și în toate videourile de acum înainte.</p>
+      <div class="list">${subs.map(t => `<div class="item"><button class="chip" data-a="go" data-v="${t.id}">${fmt(t.start)}</button><input type="text" data-i="sub" data-id="${t.id}" data-orig="${esc(t.text)}" value="${esc(t.text)}"><button class="chip" data-a="delSub" data-v="${t.id}">✕</button></div>`).join('') || '<p class="hint">Nu sunt subtitrări în proiect.</p>'}</div>
+      <div class="lbl">Cuvintele mele (${fx.length})</div>
+      <p class="hint">Scrie aici ce greșește des și cum e corect. Se aplică singur de fiecare dată.</p>
+      <div class="row"><input type="text" id="fxA" placeholder="greșit (ex: aprobare)" style="flex:1"><input type="text" id="fxB" placeholder="corect (ex: a prospera)" style="flex:1"></div>
+      <div class="row"><button class="act" data-a="addFix">＋ Adaugă corectura</button>${subs.length ? '<button class="act" data-a="applyAll">Aplică-le pe tot videoul</button>' : ''}</div>
+      <div class="list">${fx.map(([k, v]) => `<div class="item"><div class="grow">${esc(k)} → <b>${esc(v)}</b></div><button class="chip" data-a="delFix" data-v="${esc(k)}">✕</button></div>`).join('')}</div>
+      ${subs.length ? '<button class="primary big" data-a="export">Arată bine — Exportă</button>' : ''}`);
+    const fixAll = () => { let n = 0; project.texts.forEach(t => { if (t.style !== 'caption') return; const v = applyFixes(t.text); if (v !== t.text) { t.text = v; n++; } }); return n; };
+    A.go = id => { const t = project.texts.find(x => x.id === id); if (t) { selected = { kind: 'text', id }; renderTimeline(); renderAt(t.start + 0.05); } };
+    A['in:sub'] = (v, el) => { const t = project.texts.find(x => x.id === el.dataset.id); if (t) t.text = v; };
+    A['ch:sub'] = (v, el) => {
+      const learned = learnFix(el.dataset.orig, v);
+      el.dataset.orig = v;
+      if (!learned.length) return;
+      let n = 0;
+      edit(() => { n = fixAll(); });
+      toast(`Am învățat: ${learned.map(([a, b]) => `„${a}” → „${b}”`).join(', ')}${n ? `. Am corectat și în alte ${n} locuri.` : ''}`);
+    };
+    A.delSub = id => edit(() => { project.texts = project.texts.filter(t => t.id !== id); });
+    A.addFix = () => {
+      const a = $('#fxA').value.trim(), b = $('#fxB').value.trim();
+      if (!a || !b) return toast('Scrie și cuvântul greșit, și pe cel corect');
+      const f = getFixes(); f[a.toLowerCase()] = b; setFixes(f);
+      let n = 0; edit(() => { n = fixAll(); });
+      toast(n ? `Am corectat în ${n} locuri` : 'Salvat. Îl repar de acum înainte.');
+      refreshSheet();
+    };
+    A.applyAll = () => { let n = 0; edit(() => { n = fixAll(); }); toast(n ? `Am corectat în ${n} locuri` : 'Nimic de corectat'); };
+    A.delFix = k => { const f = getFixes(); delete f[k]; setFixes(f); refreshSheet(); };
+    A.export = () => openTool('export');
     return;
   }
   if (tool === 'music') {
@@ -901,7 +944,7 @@ function openTool(tool, refresh) {
 }
 
 // ================= Auto =================
-const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true };
+const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'fast' };
 function autoOpts() { try { return { ...AUTO_DEF, ...JSON.parse(localStorage.getItem('autoOpts') || '{}') }; } catch (e) { return { ...AUTO_DEF }; } }
 function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
 
@@ -936,7 +979,9 @@ async function runAuto(ids) {
       const talk = items.filter(it => it.analysis.ratio > 0.3 && it.analysis.audio);
       for (let i = 0; i < talk.length; i++) {
         try {
-          talk[i].analysis.transcript = await transcribe(talk[i].analysis.audio, o.lang, s => busy(talk.length > 1 ? `${s} (${i + 1}/${talk.length})` : s, null));
+          const tr = await transcribe(talk[i].analysis.audio, o.lang, s => busy(talk.length > 1 ? `${s} (${i + 1}/${talk.length})` : s, null), o.quality);
+          tr.forEach(c => { c.text = applyFixes(c.text); });
+          talk[i].analysis.transcript = tr;
         } catch (e) {
           console.warn(e);
           toast('Subtitrările n-au mers acum (e nevoie de internet prima dată). Continui fără ele.');
@@ -959,7 +1004,8 @@ async function runAuto(ids) {
     renderAt(0);
     const saved = ids.reduce((a, id) => a + (media.get(id).type === 'video' ? media.get(id).duration : 0), 0) - totalDur();
     toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze` : ''}` : `Gata montajul pe ritm: ${fmt(totalDur())}`);
-    if (o.autoExport) setTimeout(() => exportVideo(1920), 600);
+    if (o.review && project.texts.some(t => t.style === 'caption')) { openTool('subs'); toast('Verifică subtitrările, apoi apasă „Exportă”'); }
+    else if (o.autoExport) setTimeout(() => exportVideo(1920), 600);
   } catch (e) {
     console.error(e);
     unbusy();
