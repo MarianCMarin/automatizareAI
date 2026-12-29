@@ -174,14 +174,14 @@ export async function transcribe(audio, lang, onStatus, quality = 'fast') {
 }
 
 // Împarte o frază în grupuri scurte (2–4 cuvinte), cum se vede bine pe telefon
-function captionGroups(chunk) {
+function captionGroups(chunk, maxWords = 4) {
   const words = chunk.text.split(/\s+/).filter(Boolean);
   const groups = [];
   let cur = [];
   for (const w of words) {
     cur.push(w);
     const len = cur.join(' ').length;
-    if (cur.length >= 4 || len >= 16 || /[.,!?;:]$/.test(w)) { groups.push(cur.join(' ')); cur = []; }
+    if (cur.length >= maxWords || len >= maxWords * 5 || /[.,!?;:]$/.test(w)) { groups.push(cur.join(' ')); cur = []; }
   }
   if (cur.length) groups.push(cur.join(' '));
   const totalChars = groups.reduce((a, g) => a + g.length, 0) || 1;
@@ -197,12 +197,40 @@ function captionGroups(chunk) {
 
 // ---------- Regizorul ----------
 // items: [{media, analysis:{segments, ratio, transcript}}]
+// Reluările: două fraze la rând care încep la fel = aceeași idee spusă de două ori; rămâne ultima variantă.
+function retakeRanges(tr) {
+  const key = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, '').split(/\s+/).filter(Boolean);
+  const out = [];
+  for (let i = 0; i + 1 < (tr || []).length; i++) {
+    const a = key(tr[i].text), b = key(tr[i + 1].text);
+    if (a.length >= 2 && b.length >= 2 && a.slice(0, 3).join(' ') === b.slice(0, 3).join(' ') && tr[i + 1].s - tr[i].s < 20) out.push([tr[i].s, tr[i + 1].s]);
+    if (!a.length || /^(a+|ă+|î+|m+|e+|hm+|ăă+|mhm)$/.test(a.join(''))) out.push([tr[i].s, tr[i].e]);
+  }
+  return out;
+}
+function subtract(segs, ranges) {
+  let out = segs.map(s => [...s]);
+  for (const [a, b] of ranges) {
+    const next = [];
+    for (const [s, e] of out) {
+      if (b <= s || a >= e) { next.push([s, e]); continue; }
+      if (a > s + 0.15) next.push([s, a]);
+      if (b < e - 0.15) next.push([b, e]);
+    }
+    out = next;
+  }
+  return out;
+}
+
 export function direct({ items, music, musicBeats, options, timeline }) {
-  const pace = options.pace || 'normal';
-  const maxShot = { calm: 7, normal: 4.5, rapid: 3 }[pace];
+  const P = options.preset || null;
+  const pace = P ? P.pace : (options.pace || 'normal');
+  const maxShot = P ? P.maxShot : { calm: 7, normal: 4.5, rapid: 3 }[pace];
+  const maxWords = P ? P.caption.maxWords : 4;
+  const retakes = [];
   const talking = items.filter(it => it.media.type === 'video' && it.analysis && it.analysis.ratio > 0.3 && it.analysis.segments.length);
   const visuals = items.filter(it => !talking.includes(it));
-  const clips = [], overlays = [], texts = [];
+  const clips = [], overlays = [], texts = [], words = [], sentences = [];
   let mode;
 
   if (talking.length) {
@@ -210,7 +238,9 @@ export function direct({ items, music, musicBeats, options, timeline }) {
     let zi = 0;
     for (const it of talking) {
       const segs = [];
-      for (const [s, e] of it.analysis.segments) {
+      const rr = retakeRanges(it.analysis.transcript);
+      retakes.push(...rr);
+      for (const [s, e] of subtract(it.analysis.segments, rr)) {
         // planurile lungi se rup în două-trei cadre cu încadrare diferită
         const n = Math.max(1, Math.round((e - s) / maxShot));
         const step = (e - s) / n;
@@ -218,12 +248,17 @@ export function direct({ items, music, musicBeats, options, timeline }) {
       }
       segs.forEach(([s, e]) => {
         const close = zi % 2 === 1;
-        const push = (e - s) > 2.5 && zi % 3 === 0;
-        clips.push({
-          id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1,
-          zoom: close ? 1.18 : 1.0, zoomTo: push ? (close ? 1.24 : 1.07) : null,
-          fit: 'fill', transition: 'none', panY: close ? 0.06 : 0,
-        });
+        if (P) {
+          const [z0, z1] = P.zooms[zi % 2];
+          clips.push({ id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1, zoom: z0, zoomTo: z1, fit: 'fill', transition: 'none', panY: close ? 0.04 : 0 });
+        } else {
+          const push = (e - s) > 2.5 && zi % 3 === 0;
+          clips.push({
+            id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1,
+            zoom: close ? 1.18 : 1.0, zoomTo: push ? (close ? 1.24 : 1.07) : null,
+            fit: 'fill', transition: 'none', panY: close ? 0.06 : 0,
+          });
+        }
         zi++;
       });
     }
@@ -245,13 +280,17 @@ export function direct({ items, music, musicBeats, options, timeline }) {
       const tr = it.analysis.transcript;
       if (!tr) continue;
       for (const ch of tr) {
-        for (const g of captionGroups(ch)) {
+        const cs = timeline.map(it.media.id, ch.s, clips), ce = timeline.map(it.media.id, ch.e - 0.01, clips);
+        if (cs != null || ce != null) sentences.push({ text: ch.text, s: cs ?? ce, e: ce ?? cs });
+        for (const g of captionGroups(ch, maxWords)) {
           const a = timeline.map(it.media.id, g.s, clips);
           const b = timeline.map(it.media.id, g.e - 0.01, clips);
           const mid = timeline.map(it.media.id, (g.s + g.e) / 2, clips);
           if (a == null && b == null && mid == null) continue;
           const s = a ?? mid ?? b, e = b ?? mid ?? a;
           if (e - s < 0.15) continue;
+          const gw = g.text.split(/\s+/);
+          gw.forEach((w, k) => words.push({ w, t: s + (e - s) * k / gw.length }));
           texts.push({ id: uid(), text: g.text, start: s, end: e, style: 'caption', x: 0.5, y: 0.72, size: 1, color: '#ffffff', accent: '#ffd400' });
         }
       }
@@ -286,8 +325,9 @@ export function direct({ items, music, musicBeats, options, timeline }) {
   }
   if (hook) texts.push({ id: uid(), text: hook.toUpperCase(), start: 0, end: Math.min(3, Math.max(1.5, timeline(clips) * 0.3)), style: 'title', x: 0.5, y: 0.16, size: 1, color: '#ffffff', accent: '#ff3b5c' });
 
-  const musicCfg = music ? { mediaId: music.id, volume: mode === 'talking' ? 0.14 : 0.9, offset: 0 } : null;
-  return { mode, clips, overlays, texts, music: musicCfg, look: mode === 'talking' ? 'clar' : 'vivid' };
+  const musicCfg = music ? { mediaId: music.id, volume: P ? P.music : (mode === 'talking' ? 0.14 : 0.9), offset: 0 } : null;
+  sentences.sort((a, b) => a.s - b.s); words.sort((a, b) => a.t - b.t);
+  return { mode, clips, overlays, texts, words, sentences, retakes: retakes.length, music: musicCfg, look: P ? P.look : (mode === 'talking' ? 'clar' : 'vivid') };
 }
 
 // ---------- Corecturi învățate ----------

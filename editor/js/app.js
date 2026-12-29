@@ -1,4 +1,5 @@
 import { db } from './db.js';
+import { PRESETS, planScenes, layoutAt, drawBigScene, drawSmallScenes, keywordIndex } from './styles.js';
 import { decodeAudio, mono, envelope, detectSpeech, detectBeats, transcribe, direct, learnFix, applyFixes, getFixes, setFixes } from './auto.js';
 
 // ================= Bază =================
@@ -13,7 +14,7 @@ const ASPECTS = { '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5], '16:9': [16, 9]
 const PREVIEW = 960;
 const LOOKS = { none: 'Original', clar: 'Clar', vivid: 'Viu', cald: 'Cald', rece: 'Rece', cinema: 'Cinema', bw: 'Alb-negru', retro: 'Retro' };
 
-const newProject = () => ({ v: 1, aspect: '9:16', look: 'none', bright: 0, vignette: false, fadeIn: false, fadeOut: true, media: {}, clips: [], overlays: [], texts: [], music: null });
+const newProject = () => ({ v: 1, aspect: '9:16', look: 'none', bright: 0, vignette: false, fadeIn: false, fadeOut: true, media: {}, clips: [], overlays: [], texts: [], scenes: [], styleId: null, music: null });
 
 let project = newProject();
 const media = new Map();
@@ -180,22 +181,25 @@ function setCanvasSize(longSide) {
   bc.width = Math.max(8, Math.round(W / 28)); bc.height = Math.max(8, Math.round(H / 28));
 }
 
-function drawSource(src, sw, sh, fit, zoom, panX = 0, panY = 0) {
+function drawSource(src, sw, sh, fit, zoom, panX = 0, panY = 0, R = null) {
   if (!src || !sw || !sh) return;
+  const rx = R ? R.x : 0, ry = R ? R.y : 0, rw = R ? R.w : W, rh = R ? R.h : H;
+  if (R) { ctx.save(); ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip(); ctx.fillStyle = '#000'; ctx.fillRect(rx, ry, rw, rh); }
   if (fit === 'blur') {
     const s0 = Math.max(bc.width / sw, bc.height / sh);
     bctx.drawImage(src, (bc.width - sw * s0) / 2, (bc.height - sh * s0) / 2, sw * s0, sh * s0);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(bc, 0, 0, W, H);
+    ctx.drawImage(bc, rx, ry, rw, rh);
     ctx.fillStyle = 'rgba(0,0,0,.28)';
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(rx, ry, rw, rh);
   }
-  const base = fit === 'fill' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
+  const base = fit === 'fill' ? Math.max(rw / sw, rh / sh) : Math.min(rw / sw, rh / sh);
   const s = base * zoom, dw = sw * s, dh = sh * s;
-  let x = (W - dw) / 2 + panX * W, y = (H - dh) / 2 + panY * H;
-  if (dw >= W) x = clamp(x, W - dw, 0);
-  if (dh >= H) y = clamp(y, H - dh, 0);
+  let x = rx + (rw - dw) / 2 + panX * rw, y = ry + (rh - dh) / 2 + panY * rh;
+  if (dw >= rw) x = clamp(x, rx + rw - dw, rx);
+  if (dh >= rh) y = clamp(y, ry + rh - dh, ry);
   ctx.drawImage(src, x, y, dw, dh);
+  if (R) ctx.restore();
 }
 
 function fill(op, color, alpha) {
@@ -259,16 +263,19 @@ function draw(t) {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const ci = clipAt(t);
   const fx = transitionFx(t, ci);
-  if (ci) {
+  const drawMain = (R, round) => {
+    if (!ci) return;
     const c = ci.c, m = media.get(c.mediaId);
-    if (m) {
-      const [src, sw, sh] = srcFor(m, m.type === 'video' ? elForClip(ci.i) : null);
-      const p = clamp((t - ci.s) / clipDur(c), 0, 1);
-      let z = c.zoom || 1;
-      if (c.zoomTo) z = z + (c.zoomTo - z) * ease(p);
-      drawSource(src, sw, sh, c.fit || 'fill', z * fx.zoom, c.panX || 0, c.panY || 0);
-    }
-  }
+    if (!m) return;
+    const [src, sw, sh] = srcFor(m, m.type === 'video' ? elForClip(ci.i) : null);
+    const p = clamp((t - ci.s) / clipDur(c), 0, 1);
+    let z = c.zoom || 1;
+    if (c.zoomTo) z = z + (c.zoomTo - z) * ease(p);
+    drawSource(src, sw, sh, R ? 'fill' : (c.fit || 'fill'), R ? Math.max(1, z) : z * fx.zoom, R ? 0 : (c.panX || 0), R ? (round ? 0.05 : 0.2) : (c.panY || 0), R);
+  };
+  const styled = project.styleId && PRESETS[project.styleId] && project.scenes && project.scenes.length;
+  const L = styled ? layoutAt(project.scenes, t) : null;
+  drawMain(null);
   for (const o of project.overlays) {
     const d = o.out - o.in;
     if (t < o.start || t >= o.start + d) continue;
@@ -284,9 +291,16 @@ function draw(t) {
     ctx.globalAlpha = 1;
   }
   applyLook();
+  if (L) drawBigScene(ctx, W, H, t, project.styleId, L, (x, y, w, h) => drawMain({ x, y, w, h }, L.scene.type === 'end'));
+  if (styled) drawSmallScenes(ctx, W, H, t, project.styleId, project.scenes, totalDur(), L);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
   if (fx.white) fill('source-over', '#ffffff', fx.white);
   textBoxes = [];
-  for (const tx of project.texts) if (t >= tx.start && t < tx.end) drawText(tx, t);
+  for (const tx of project.texts) {
+    if (t < tx.start || t >= tx.end) continue;
+    if (L && L.scene.type === 'end' && tx.style === 'caption') continue;
+    drawText(tx, t, L ? 0.88 : null, L && L.mode === 'full');
+  }
   if (fx.black) fill('source-over', '#000000', fx.black);
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
 }
@@ -295,11 +309,13 @@ function roundRect(x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-function drawText(tx, t) {
+function drawText(tx, t, yOverride = null, onLight = false) {
+  let PS = tx.style === 'caption' && project.styleId && PRESETS[project.styleId] ? PRESETS[project.styleId].caption : null;
+  if (PS && onLight) { const C = PRESETS[project.styleId].colors; PS = { ...PS, color: C.text, spoken: C.strong, light: true }; }
   const p = t - tx.start, dur = tx.end - tx.start;
   const unit = Math.min(W, H * 0.5625);
   const fs = unit * (tx.style === 'title' ? 0.085 : tx.style === 'caption' ? 0.078 : 0.07) * (tx.size || 1);
-  ctx.font = `900 ${fs}px "Arial Black","Helvetica Neue",Arial,system-ui,sans-serif`;
+  ctx.font = PS ? `800 ${fs * 0.92}px Montserrat,"Helvetica Neue",Roboto,Arial,sans-serif` : `900 ${fs}px "Arial Black","Helvetica Neue",Arial,system-ui,sans-serif`;
   ctx.textBaseline = 'middle';
   const words = tx.text.split(/\s+/).filter(Boolean);
   const space = ctx.measureText(' ').width;
@@ -315,7 +331,7 @@ function drawText(tx, t) {
   }
   const lh = fs * 1.18;
   const blockH = lh * lines.length;
-  const cx = tx.x * W, cy = tx.y * H;
+  const cx = tx.x * W, cy = (yOverride ?? (PS ? PS.y : tx.y)) * H;
   let sc = 1;
   if (tx.style !== 'plain' && p < 0.14) sc = 0.75 + 0.25 * ease(p / 0.14) + Math.sin(p / 0.14 * Math.PI) * 0.06;
   ctx.save();
@@ -327,12 +343,28 @@ function drawText(tx, t) {
     ctx.fill();
   }
   const hi = tx.style === 'caption' ? Math.min(words.length - 1, Math.floor(p / dur * words.length)) : -1;
+  const kw = PS ? keywordIndex(words) : -1;
   let wi = 0;
   lines.forEach((line, li) => {
     const lwid = line.reduce((a, x) => a + x.ww, 0) + space * (line.length - 1);
     let x = -lwid / 2;
     const y = -blockH / 2 + lh * (li + 0.5);
     for (const it of line) {
+      if (PS) {
+        if (wi === kw) {
+          ctx.fillStyle = PS.kwBg;
+          roundRect(x - fs * 0.12, y - fs * 0.58, it.ww + fs * 0.24, fs * 1.12, fs * 0.16); ctx.fill();
+          ctx.fillStyle = PS.kwColor;
+        } else {
+          if (!PS.light) { ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = fs * 0.35; ctx.shadowOffsetY = fs * 0.04; }
+          ctx.fillStyle = wi === hi ? PS.spoken : PS.color;
+        }
+        ctx.textAlign = 'left';
+        ctx.fillText(it.w, x, y);
+        ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+        x += it.ww + space; wi++;
+        continue;
+      }
       if (tx.style === 'caption') {
         ctx.lineJoin = 'round'; ctx.lineWidth = fs * 0.18; ctx.strokeStyle = '#000';
         ctx.strokeText(it.w, x, y);
@@ -614,7 +646,8 @@ function renderTimeline() {
     s += d;
   });
   $('#trMain').innerHTML = html;
-  $('#trOver').innerHTML = project.overlays.map(o => `<div class="blk${selected && selected.id === o.id ? ' sel' : ''}" data-k="over" data-id="${o.id}" style="left:${X(o.start)}px;width:${Math.max(4, (o.out - o.in) * pps)}px">▣ ${esc(media.get(o.mediaId)?.name || '')}</div>`).join('');
+  const SC = { hook: 'Cârlig', steps: 'Pași', fact: 'Cifră', concept: 'Obiect', end: 'Final' };
+  $('#trOver').innerHTML = (project.scenes || []).filter(s => SC[s.type]).map(s => `<div class="blk scn${selected && selected.id === s.id ? ' sel' : ''}" data-k="scene" data-id="${s.id}" style="left:${X(s.start)}px;width:${Math.max(4, (s.end - s.start) * pps)}px">${SC[s.type]}${s.label ? ': ' + esc(s.label) : ''}</div>`).join('') + project.overlays.map(o => `<div class="blk${selected && selected.id === o.id ? ' sel' : ''}" data-k="over" data-id="${o.id}" style="left:${X(o.start)}px;width:${Math.max(4, (o.out - o.in) * pps)}px">▣ ${esc(media.get(o.mediaId)?.name || '')}</div>`).join('');
   $('#trText').innerHTML = project.texts.map(t => `<div class="blk${selected && selected.id === t.id ? ' sel' : ''}" data-k="text" data-id="${t.id}" style="left:${X(t.start)}px;width:${Math.max(4, (t.end - t.start) * pps)}px">${esc(t.text)}</div>`).join('');
   const mm = project.music && media.get(project.music.mediaId);
   $('#trMusic').innerHTML = mm ? `<div class="blk${selected && selected.kind === 'music' ? ' sel' : ''}" data-k="music" data-id="music" style="left:${X(0)}px;width:${Math.max(4, Math.min(T, mm.duration - (project.music.offset || 0)) * pps)}px">♪ ${esc(mm.name)}</div>` : '';
@@ -636,7 +669,7 @@ tlInner.addEventListener('click', e => {
   if (!b) { selected = null; renderTimeline(); return; }
   selected = { kind: b.dataset.k, id: b.dataset.id };
   renderTimeline();
-  openTool({ clip: 'edit', text: 'text', over: 'over', music: 'music' }[selected.kind]);
+  openTool({ clip: 'edit', text: 'text', over: 'over', music: 'music', scene: 'scenes' }[selected.kind]);
 });
 $('#tlZoom').addEventListener('click', e => {
   const z = +e.target.dataset.z; if (!z) return;
@@ -708,7 +741,9 @@ function openTool(tool, refresh) {
     const mm = project.music && media.get(project.music.mediaId);
     openSheet(tool, '✨ Regizor automat', `
       <p class="hint">Îmi dai videourile, iar eu fac montajul: tai pauzele și bâlbele, schimb cadrele ca să aibă ritm, pun subtitrări, titlu, imagini peste vorbitor și muzică.</p>
-      <div class="lbl">Ritm</div>${chips('pace', [['calm', 'Calm'], ['normal', 'Normal'], ['rapid', 'Rapid']], o.pace)}
+      <div class="lbl">Stilul (regulile stabilite)</div>${chips('style', [['reset', 'RESET · Raluca'], ['dirijor', 'Dirijor · Marian'], ['liber', 'Liber']], o.style)}
+      ${PRESETS[o.style] ? `<p class="hint">${o.style === 'reset' ? 'Calm, editorial: tăietură la 4-6 s, punch-in ușor, subtitrare pe mijloc (Champagne + cuvânt-cheie pe Burgundy), cârlig sus în primele 3 s, pașii 1-2-3 pe ecran plin când îi spune, cifrele pe ecran împărțit, obiectul numit pe ecran plin, capitole pe monolog, final Burgundy cu o singură acțiune, muzică la 0,35.' : 'Ritm alert: cadru nou la 1-3 s, petrol + coral, cuvântul-cheie pe petrol, pașii și cifrele pe ecran, final cu diagnosticul gratuit.'}</p>
+      <div class="lbl">Îndemnul de final</div><input type="text" data-i="cta" value="${esc(o.cta || '')}" placeholder="${esc(PRESETS[o.style].cta)}">` : `<div class="lbl">Ritm</div>${chips('pace', [['calm', 'Calm'], ['normal', 'Normal'], ['rapid', 'Rapid']], o.pace)}`}
       <label class="toggle">Subtitrări automate (AI) <input type="checkbox" data-i="captions" ${o.captions ? 'checked' : ''}></label>
       <div class="lbl">Limba</div>${chips('lang', [['ro', 'Română'], ['en', 'English']], o.lang)}
       <div class="lbl">Calitatea subtitrărilor</div>${chips('quality', [['fast', 'Rapidă'], ['best', 'Cea mai bună (mai lent)']], o.quality)}
@@ -722,6 +757,8 @@ function openTool(tool, refresh) {
       ${media.size ? '<button class="ghost big" data-a="redo">Remontează ce am deja</button>' : ''}
       <p class="hint">Totul se face pe telefon. Pentru subtitrări descarc o singură dată un model (~80 MB), apoi merge și fără internet.</p>`);
     A.pace = v => { setAutoOpts({ pace: v }); refreshSheet(); };
+    A.style = v => { setAutoOpts({ style: v }); refreshSheet(); };
+    A['in:cta'] = v => setAutoOpts({ cta: v });
     A.lang = v => { setAutoOpts({ lang: v }); refreshSheet(); };
     A.quality = v => { setAutoOpts({ quality: v }); refreshSheet(); };
     A['in:review'] = v => setAutoOpts({ review: v });
@@ -824,6 +861,26 @@ function openTool(tool, refresh) {
     A.delAll = () => edit(() => { project.texts = []; });
     A['in:txt'] = v => { T().text = v; };
     A['in:size'] = v => { T().size = +v; };
+    return;
+  }
+  if (tool === 'scenes') {
+    const NAMES = { hook: 'Cârligul (primele secunde)', steps: 'Pașii pe ecran plin', fact: 'Cifra (ecran împărțit)', concept: 'Obiectul pe ecran plin', end: 'Finalul', chapters: 'Capitolele', metaphor: 'Metafora (iconița care ține tot clipul)', progress: 'Bara de progres' };
+    const sc = (project.scenes || []).slice().sort((a, b) => a.start - b.start);
+    const field = s => s.type === 'hook' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="text" value="${esc(s.text)}">`
+      : s.type === 'end' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="cta" value="${esc(s.cta)}">`
+      : s.type === 'fact' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="value" value="${esc(s.value)}" style="max-width:70px"><input type="text" data-i="sv" data-id="${s.id}" data-f="label" value="${esc(s.label || '')}">`
+      : s.type === 'concept' ? `<input type="text" data-i="sv" data-id="${s.id}" data-f="label" value="${esc(s.label)}">`
+      : s.type === 'steps' ? s.items.map((it, k) => `<input type="text" data-i="sv" data-id="${s.id}" data-f="item${k}" value="${esc(it.label)}">`).join('') : '';
+    openSheet(tool, '🎬 Scenele regizorului', `
+      <p class="hint">Ce pune regizorul peste filmare, pe cuvintele rostite. Poți schimba textul sau scoate o scenă.</p>
+      <div class="list">${sc.map(s => `<div class="item" style="flex-wrap:wrap"><button class="chip" data-a="go" data-v="${s.id}">${fmt(s.start)}</button><div class="grow">${NAMES[s.type] || s.type}</div><button class="chip" data-a="del" data-v="${s.id}">✕</button>${field(s) ? `<div style="display:flex;gap:6px;width:100%;flex-wrap:wrap">${field(s)}</div>` : ''}</div>`).join('') || '<p class="hint">Nu sunt scene. Folosește ✨ Auto cu stilul RESET sau Dirijor.</p>'}</div>`);
+    A.go = id => { const s = project.scenes.find(x => x.id === id); if (s) renderAt(Math.min(totalDur(), s.start + 0.6)); };
+    A.del = id => edit(() => { project.scenes = project.scenes.filter(x => x.id !== id); });
+    A['in:sv'] = (v, el) => {
+      const s = project.scenes.find(x => x.id === el.dataset.id); if (!s) return;
+      const f = el.dataset.f;
+      if (f.startsWith('item')) s.items[+f.slice(4)].label = v; else s[f] = v;
+    };
     return;
   }
   if (tool === 'subs') {
@@ -944,7 +1001,7 @@ function openTool(tool, refresh) {
 }
 
 // ================= Auto =================
-const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'fast' };
+const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'fast', style: 'reset', cta: '' };
 function autoOpts() { try { return { ...AUTO_DEF, ...JSON.parse(localStorage.getItem('autoOpts') || '{}') }; } catch (e) { return { ...AUTO_DEF }; } }
 function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
 
@@ -990,12 +1047,16 @@ async function runAuto(ids) {
       }
     }
     busy('Fac montajul…', 1);
-    const r = direct({ items, music, musicBeats, options: o, timeline: timelineFn });
+    const preset = PRESETS[o.style] || null;
+    const r = direct({ items, music, musicBeats, options: { ...o, preset }, timeline: timelineFn });
     if (!r.clips.length) { unbusy(); return toast('N-am găsit nimic de montat în fișierele astea'); }
     edit(() => {
-      project.clips = r.clips; project.overlays = r.overlays; project.texts = r.texts;
+      project.clips = r.clips; project.overlays = r.overlays;
+      project.texts = preset ? r.texts.filter(t => t.style !== 'title') : r.texts;
+      project.styleId = preset ? o.style : null;
+      project.scenes = preset ? planScenes(o.style, totalDur(r.clips), r.words, r.sentences, { title: o.title, cta: o.cta }) : [];
       if (r.music) project.music = r.music;
-      project.look = r.look; project.fadeOut = true; project.fadeIn = false;
+      project.look = r.look; project.fadeOut = !preset; project.fadeIn = false;
     });
     items.forEach(it => { if (it.analysis) delete it.analysis.audio; });
     selected = null;
@@ -1003,7 +1064,8 @@ async function runAuto(ids) {
     setCanvasSize(PREVIEW);
     renderAt(0);
     const saved = ids.reduce((a, id) => a + (media.get(id).type === 'video' ? media.get(id).duration : 0), 0) - totalDur();
-    toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze` : ''}` : `Gata montajul pe ritm: ${fmt(totalDur())}`);
+    const ns = (project.scenes || []).filter(s => ['steps', 'fact', 'concept'].includes(s.type)).length;
+    toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze${r.retakes ? ' și reluări' : ''}` : ''}${ns ? `, ${ns} scene pe ecran` : ''}` : `Gata montajul pe ritm: ${fmt(totalDur())}`);
     if (o.review && project.texts.some(t => t.style === 'caption')) { openTool('subs'); toast('Verifică subtitrările, apoi apasă „Exportă”'); }
     else if (o.autoExport) setTimeout(() => exportVideo(1920), 600);
   } catch (e) {
