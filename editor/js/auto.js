@@ -209,10 +209,11 @@ export function wordsToSentences(ws) {
 // și reluate („gar… garantează”). Scot prima încercare și las ultima, lipite fără gol.
 const WFILL = /^(ă+|î+|mm+|hm+|mhm|aa+|ee+|ăă+|îî+|ah|eh|ăm|îm)$/;
 const COMMON = new Set(['cum', 'tot', 'mai', 'din', 'sau', 'are', 'care', 'cat', 'fie', 'bun', 'sunt', 'asa', 'ori', 'pot', 'vor', 'vin', 'sta', 'fac', 'dar', 'iar', 'noi', 'voi', 'lor', 'ale', 'cel', 'cea', 'unde', 'cand', 'pana', 'prin', 'mod', 'tip', 'om']);
+const acro = w => /^[A-ZĂÂÎȘȚ]{2,}\b/.test(String(w).replace(/^[^\p{L}]+/u, ''));
 const REPEAT_OK = new Set(['foarte', 'incet', 'da', 'hai', 'mult', 'tare', 'repede', 'mereu']);
 export function wordCuts(tr) {
-  const ws = [];
-  (tr || []).forEach(c => (c.w || []).forEach(x => ws.push(x)));
+  const ws = [], sid = [];
+  (tr || []).forEach((c, ci) => (c.w || []).forEach(x => { ws.push(x); sid.push(ci); }));
   if (!ws.length) return [];
   ws.forEach(x => { x.cut = false; });
   const k = ws.map(x => key(x.w).join(' '));
@@ -233,8 +234,29 @@ export function wordCuts(tr) {
       for (let q = 0; q < n; q++) if (!k[i + q] || k[i + q] !== k[i + n + q]) { same = false; break; }
       if (!same) continue;
       if (n === 1 && REPEAT_OK.has(k[i])) continue;
-      if (ws[i + n].s - ws[i + n - 1].e > 1.5) continue;
+      if (n === 1 && acro(ws[i].w) !== acro(ws[i + 1].w)) continue; // „departament AI, ai putea”: AI și „ai” nu sunt o repetiție
+      // după o greșeală te oprești să te gândești: reluarea poate veni și după 3-4 secunde
+      if (ws[i + n].s - ws[i + n - 1].e > 4) continue;
       cut(i, i + n); done = true;
+    }
+    if (done) continue;
+    // reluare din mijlocul frazei: „îți scrie factur… îți scrie facturile”, „ca să ai mai mult ca să ai mai mult timp”.
+    // Prima încercare (2-8 cuvinte, ultimul putând fi rupt) se scoate, rămâne reluarea.
+    for (let L = Math.min(8, Math.floor((ws.length - i) / 2)); L >= 2 && !done; L--) {
+      const j = i + L;
+      let ok = true;
+      for (let q = 0; q < L && ok; q++) {
+        const a = k[i + q], b = k[j + q];
+        if (!a || !b) ok = false;
+        else if (q < L - 1) ok = a === b;
+        else ok = a === b || (a.length >= 2 && b.length > a.length && b.startsWith(a));
+      }
+      if (!ok) continue;
+      // o frază întreagă spusă din nou e o dublă: o lasă pe seama dublelor (unde poți alege și altă dublă)
+      if (sid[i] !== sid[j] && (i === 0 || sid[i - 1] !== sid[i]) && sid[j - 1] === sid[i] && sid[j] !== sid[i]) continue;
+      if (L <= 2 && k.slice(i, j).every(w => REPEAT_OK.has(w))) continue;
+      if (ws[j].s - ws[j - 1].e > 4) continue;
+      cut(i, j); done = true;
     }
     if (done) continue;
     const nx = k[i + 1];
@@ -248,7 +270,8 @@ export function wordCuts(tr) {
   const kept = ws.filter(x => !x.cut);
   for (let i = 0; i + 1 < kept.length; i++) {
     const a = kept[i], b = kept[i + 1];
-    if (b.s - a.e > 0.3) cuts.push([a.e + 0.06, b.s - 0.06]);
+    // marginile lasă finalul cuvântului întreg (consoanele de la final sunt slabe și Whisper le dă un sfârșit prea devreme)
+    if (b.s - a.e > 0.4) cuts.push([a.e + 0.16, b.s - 0.1]);
   }
   // un cuvânt scurt întins pe mai mult de 1,2 s ascunde de obicei o bâlbă lipită de el: păstrez doar finalul lui
   for (const x of kept) {
@@ -350,7 +373,19 @@ export function findTakes(tr, mediaId) {
     if (prev[i] >= 0 || next[i] < 0) continue;
     const idx = [];
     for (let k = i; k >= 0; k = next[k]) idx.push(k);
-    groups.push({ key: mediaId + ':' + Math.round(tr[i].s * 10), items: idx.map(k => ({ mediaId, s: tr[k].s, e: tr[k].e, text: tr[k].text, cutTo: tr[k + 1] ? tr[k + 1].s : tr[k].e })) });
+    // o dublă ruptă de o pauză în mai multe bucăți: bucățile dintre încercări care se regăsesc în încercarea
+    // următoare fac parte tot din dubla greșită și se taie cu ea, până la începutul reluării
+    const items = idx.map((k, m) => {
+      let cutTo = tr[k + 1] ? tr[k + 1].s : tr[k].e;
+      const nk = idx[m + 1];
+      if (nk != null && nk > k + 1 && tr[nk].s - tr[k].s <= 30) {
+        const NB = key(tr[nk].text).concat(...idx.slice(m + 2).map(z => key(tr[z].text)));
+        const mid = tr.slice(k + 1, nk);
+        if (mid.every(c => { const M = key(c.text); return M.length <= 2 || overlap(M, NB) / M.length >= 0.6; })) cutTo = tr[nk].s;
+      }
+      return { mediaId, s: tr[k].s, e: tr[k].e, text: tr[k].text, cutTo };
+    });
+    groups.push({ key: mediaId + ':' + Math.round(tr[i].s * 10), items });
   }
   return groups;
 }
@@ -404,7 +439,18 @@ export function direct({ items, music, musicBeats, options, timeline }) {
       const groups = findTakes(it.analysis.transcript, it.media.id);
       const rr = takeRanges(it.analysis.transcript, groups, options.takeChoice).concat(wc);
       takes.push(...groups);
-      for (const [s, e] of trimEdges(subtract(it.analysis.segments, rr), it.analysis.transcript)) {
+      // detecția de voce taie devreme finalurile slabe („conținu-t”): marginile se întind până la capătul cuvântului rostit
+      const allW = []; (it.analysis.transcript || []).forEach(c => (c.w || []).forEach(x => allW.push(x)));
+      const keptW = allW.filter(x => !x.cut);
+      const widen = ([s, e]) => {
+        for (const w of keptW) {
+          if (w.s < e && w.e + 0.15 > e) { const nx = allW.find(x => x.s > w.s + 0.01); e = Math.max(e, Math.min(w.e + 0.18, nx ? nx.s - 0.03 : w.e + 0.18)); }
+          if (w.e > s && w.s - 0.1 < s) { const pv = [...allW].reverse().find(x => x.e < w.e - 0.01); s = Math.min(s, Math.max(w.s - 0.1, pv ? pv.e + 0.03 : w.s - 0.1)); }
+        }
+        return [s, e];
+      };
+      const spoken = subtract(it.analysis.segments.map(widen), rr);
+      for (const [s, e] of trimEdges(spoken, it.analysis.transcript)) {
         // planurile lungi se rup în două-trei cadre cu încadrare diferită
         const n = Math.max(1, Math.round((e - s) / maxShot));
         const step = (e - s) / n;
