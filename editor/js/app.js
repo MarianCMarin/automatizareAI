@@ -1099,7 +1099,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v11 (taie și reluările din mijlocul frazei și dublele rupte de pauze; regia de pe laptop).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v12 (cuvintele rămân întregi până la capăt; reluările după o pauză de gândire se taie; AI nu mai e confundat cu „ai”).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
