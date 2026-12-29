@@ -1024,7 +1024,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 29.12.2026 · v6 (titlul se corectează, începe pe primul cuvânt).</p>
+      <p class="hint">Versiunea aplicației: 29.12.2026 · v6 (ascultă cuvânt cu cuvânt, taie bâlbele).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1087,13 +1087,13 @@ async function runAuto(ids, extra = {}) {
       const talk = items.filter(it => it.analysis.ratio > 0.3 && it.analysis.audio);
       for (let i = 0; i < talk.length; i++) {
         const cached = project.analysis[talk[i].media.id];
-        if (cached && cached.lang === o.lang && cached.quality === o.quality && cached.transcript) {
-          talk[i].analysis.transcript = cached.transcript.map(c => ({ ...c, text: applyFixes(c.text) }));
+        if (cached && cached.v === 2 && cached.lang === o.lang && cached.quality === o.quality && cached.transcript) {
+          talk[i].analysis.transcript = cached.transcript.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })), text: applyFixes(c.text) }));
           continue;
         }
         try {
           const tr = await transcribe(talk[i].analysis.audio, o.lang, s => busy(talk.length > 1 ? `${s} (${i + 1}/${talk.length})` : s, null), o.quality);
-          project.analysis[talk[i].media.id] = { lang: o.lang, quality: o.quality, transcript: tr.map(c => ({ ...c })) };
+          project.analysis[talk[i].media.id] = { v: 2, lang: o.lang, quality: o.quality, transcript: tr.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })) })) };
           tr.forEach(c => { c.text = applyFixes(c.text); });
           talk[i].analysis.transcript = tr;
         } catch (e) {
@@ -1125,7 +1125,7 @@ async function runAuto(ids, extra = {}) {
     const saved = ids.reduce((a, id) => a + (media.get(id).type === 'video' ? media.get(id).duration : 0), 0) - totalDur();
     const ns = (project.scenes || []).filter(s => ['steps', 'fact', 'concept'].includes(s.type)).length;
     const nt = (r.takes || []).length;
-    toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze` : ''}${nt ? `, ${nt} fraze cu duble (am păstrat ultima)` : ''}${ns ? `, ${ns} scene pe ecran` : ''}` : `Gata montajul pe ritm: ${fmt(totalDur())}`);
+    toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze` : ''}${nt ? `, ${nt} fraze cu duble (am păstrat ultima)` : ''}${r.wordCuts ? `, ${r.wordCuts} bâlbe și cuvinte repetate` : ''}${ns ? `, ${ns} scene pe ecran` : ''}` : `Gata montajul pe ritm: ${fmt(totalDur())}`);
     if (o.review && project.texts.some(t => t.style === 'caption')) { openTool('subs'); toast('Verifică subtitrările, apoi apasă „Exportă”'); }
     else if (o.autoExport && !extra.noExport) setTimeout(() => exportVideo(1920), 600);
   } catch (e) {
