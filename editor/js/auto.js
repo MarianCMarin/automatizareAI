@@ -713,6 +713,8 @@ export function fixWords(ws) {
     const a = out[i], b = out[i + 1];
     if (b && !a.cut && !b.cut) { const two = (deacc(norm(a.w)) + ' ' + deacc(norm(b.w))).replace(/[.,!?]/g, ''); if (RO_2[two]) { const tail = (b.w.match(/[.,!?;:]+$/) || [''])[0]; a.w = (a.w[0] !== a.w[0].toLowerCase() ? RO_2[two][0].toUpperCase() + RO_2[two].slice(1) : RO_2[two]) + tail; a.e = b.e; out.splice(i + 1, 1); continue; } }
     const lone = RO_2[deacc(norm(a.w)).replace(/[.,!?]/g, '')]; if (lone) { const tail = (a.w.match(/[.,!?;:]+$/) || [''])[0]; a.w = (a.w[0] !== a.w[0].toLowerCase() ? lone[0].toUpperCase() + lone.slice(1) : lone) + tail; continue; }
+    // „pentru că” (cauza), nu „pentru ca” (scopul, care cere „să” imediat după)
+    if (b && deacc(norm(a.w)) === 'pentru' && /^ca[.,!?]?$/.test(b.w) && !out.slice(i + 2, i + 5).some(x => /^(sa|să)\b/i.test(deacc(norm(x.w))))) b.w = b.w.replace(/^ca/, 'că');
     a.w = fx(a.w);
   }
   return out;
