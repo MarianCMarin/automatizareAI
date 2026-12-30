@@ -355,13 +355,16 @@ const CT = {
 // sub subtitrare, ca ecranul să nu fie o pată verde: cuvântul lumii, uriaș și conturat, care alunecă încet,
 // și dungi coral care trec pe diagonală
 const DECO = { timeline: 'MONTAJ', phone: 'OFERTĂ', card: 'OFERTA', objects: 'SERVICII', hub: 'AI', scale: 'ALEGEREA', money: 'BANI', link: 'LINK', org: 'DEPARTAMENT', clock: 'TIMP', contract: 'PROIECT' };
-function deco(x, W, H, b, t, lt) {
+function deco(x, W, H, b, t, lt, cx = 0.5, maxW = 0.86) {
   const word = DECO[b.kind] || ''; if (!word) return;
-  const u = W / 540, f = 170 * u;
-  x.save(); x.font = ANT(f); x.textAlign = 'center'; x.textBaseline = 'middle';
-  const dx = (lt * 22 * u) % (W * 0.2);
-  x.lineWidth = 3 * u; x.strokeStyle = 'rgba(255,255,255,.13)';
-  x.strokeText(word, W * 0.5 - dx, H * 0.83); x.globalAlpha = 0.07; x.fillStyle = CORAL; x.fillText(word, W * 0.5 - dx + 8 * u, H * 0.83 + 6 * u);
+  const u = W / 540;
+  x.save(); x.textAlign = 'center'; x.textBaseline = 'middle';
+  // cuvântul încape întreg pe lățime (cu margine), oricât de lung e
+  let f = 170 * u; x.font = ANT(f);
+  const ww = x.measureText(word).width; if (ww > W * maxW) { f *= W * maxW / ww; x.font = ANT(f); }
+  const dx = Math.sin(lt * 0.9) * W * 0.02;
+  x.lineWidth = 3 * u; x.strokeStyle = 'rgba(255,255,255,.26)';
+  x.strokeText(word, W * cx + dx, H * 0.82); x.globalAlpha = 0.14; x.fillStyle = CORAL; x.fillText(word, W * cx + dx + 6 * u, H * 0.82 + 5 * u);
   x.globalAlpha = 1; x.rotate(-0.42);
   for (let k = 0; k < 3; k++) { const p = ((t * 0.18 + k / 3) % 1); x.fillStyle = `rgba(255,107,74,${0.10 - k * 0.025})`; x.fillRect(-W + p * 3 * W, H * 0.2 + k * 90 * u, W * 0.5, 10 * u); }
   x.restore();
@@ -406,7 +409,7 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
   } else if (b.mode === 'J') {
     // lumea pe tot ecranul, iar tu într-o bulă rotundă cu margine coral, jos (prezentatorul de lângă scenă)
     petrol(x, W, H, i, t);
-    deco(x, W, H, b, t, lt);
+    deco(x, W, H, b, t, lt, b.side ? 0.68 : 0.32, 0.54);
     scene(x, b, t, { x: W * 0.02, y: H * 0.025, w: W * 0.96, h: H * 0.57 }, lt);
     const k = eBack(lt / 0.45), r = W * 0.19, bx = b.side ? W * 0.22 : W * 0.78, by = H * 0.81;
     if (k > 0.01) {
