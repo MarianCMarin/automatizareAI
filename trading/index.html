@@ -15,12 +15,15 @@
 </head>
 <body>
 <header id="top">
-  <div class="brand"><img src="icon.svg" alt=""><div><b>Crypto AI</b><small>semnale · cotații reale</small></div></div>
+  <div class="brand"><img src="icon.svg" alt=""><div><b>Crypto AI</b><small>futures · pe hârtie</small></div></div>
   <div id="status">Se încarcă…</div>
 </header>
 <main>
-  <section id="azi">
-    <div id="aziDyn"></div>
+  <section id="azi"></section>
+  <section id="rezultate" hidden></section>
+  <div id="advSeg" class="seg" hidden><button data-tab="semnale">Semnale v5</button><button data-tab="piata">Piață și Rapid</button><button data-tab="auto">Auto și teste</button></div>
+  <section id="piata" hidden>
+    <div id="piataDyn"></div>
     <h3>Calendar economic</h3>
     <div id="tvEvents" class="tvbox"></div>
     <h3>Știri crypto</h3>
@@ -45,9 +48,9 @@
 </main>
 <nav>
   <button data-tab="azi" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Azi</button>
-  <button data-tab="semnale"><svg viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20V4"/></svg>Semnale</button>
+  <button data-tab="rezultate"><svg viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20V4"/></svg>Rezultate</button>
   <button data-tab="grafic"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 8-9"/><path d="M15 6h5v5"/></svg>Grafic</button>
-  <button data-tab="auto"><svg viewBox="0 0 24 24"><path d="M4 15l4-4 4 3 7-7"/><circle cx="19" cy="7" r="2"/><path d="M4 20h16"/></svg>Auto-trade</button>
+  <button data-tab="avansat"><svg viewBox="0 0 24 24"><path d="M4 15l4-4 4 3 7-7"/><circle cx="19" cy="7" r="2"/><path d="M4 20h16"/></svg>Avansat</button>
   <button data-tab="profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profil</button>
 </nav>
 <script src="js/vendor/lightweight-charts.standalone.production.js"></script>

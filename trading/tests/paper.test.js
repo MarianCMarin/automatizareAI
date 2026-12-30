@@ -1,10 +1,10 @@
 // Teste pentru pista pe hârtie. Rulare: node trading/tests/paper.test.js
 const Pa = require('../js/paper.js'), St = require('../js/strategies.js');
 let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
-const near = (a, b, e = 1e-9) => Math.abs(a - b) < e, { CFG, MS, FROM } = Pa, ORD = ['BTC', 'ETH', 'SOL'];
+const none = () => null, near = (a, b, e = 1e-9) => Math.abs(a - b) < e, { CFG, MS, FROM } = Pa, ORD = ['BTC', 'ETH', 'SOL'];
 function synth(n, seed) { let s = seed, p = 100; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, out = [];
   for (let i = 0; i < n; i++) { const o = p, c = o * (1 + (rnd() - 0.495) * 0.04); out.push({ time: FROM + i * MS, open: o, high: Math.max(o, c) * (1 + rnd() * 0.005), low: Math.min(o, c) * (1 - rnd() * 0.005), close: c }); p = c; } return out; }
-const B = synth(1600, 7), none = () => null;
+const B = synth(1600, 7);
 // regula
 for (const { id, n } of Pa.RULES) {
   const r = Pa.runRule('BTC', B, n, none);
@@ -47,4 +47,15 @@ ok(Pa.evaluate(good, many(120, () => -0.01), acc0, T + 120 * D).state === 'necon
 const lucky = many(120, i => i < 2 ? 5 : -0.02);
 ok(Pa.evaluate(lucky, lucky, acc0, T + 120 * D).state === 'neconfirmat', 'profit doar din 2 tranzacții: neconfirmat');
 ok(Pa.evaluate(good, good, a, T + 120 * D).state === 'oprit', 'contul a atins −10%: oprit, indiferent de medie');
+// ecranul principal
+const flat = Array.from({ length: 130 }, (_, i) => ({ time: T + i * MS, open: 100, high: 101 + (i === 60 ? 9 : 0), low: 99 - (i === 129 ? 50 : 0), close: 100 })), nowW = T + 129.5 * MS, w = Pa.watch(flat, nowW);
+ok(w.level === 110 && w.exit === 99 && w.last === T + 128 * MS, 'pragurile folosesc doar lumânări închise');
+ok(Pa.watch(flat.slice(0, 60), nowW) === null && Pa.status('BTC', acc0, null, nowW).k === 'DATE' && Pa.status('BTC', acc0, w, nowW + 2 * MS).k === 'DATE', 'date lipsă sau vechi: fără semnal');
+const op = b => ({ ...acc0, open: [{ sym: 'BTC', openedAt: T + b * MS }] }), cl = b => ({ ...acc0, taken: [{ sym: 'BTC', closedAt: T + b * MS }] });
+ok(Pa.status('BTC', op(129), w, nowW).k === 'INTRA' && Pa.status('BTC', op(128), w, nowW).k === 'TINE' && Pa.status('ETH', op(129), w, nowW).k === 'ASTEAPTA', 'INTRĂ doar în prima lumânare, apoi ȚINE');
+ok(Pa.status('BTC', cl(125), w, nowW).k === 'IESI' && Pa.status('BTC', cl(120), w, nowW).k === 'ASTEAPTA', 'IEȘI se vede 24 de ore');
+const q2 = Pa.size(30, 0.05, 2), q5 = Pa.size(30, 0.05, 5), qn = Pa.size(q2.needBalance, 0.05, 2);
+ok(near(q2.amount, 3) && near(q5.amount, 3) && near(q2.loss, 0.15) && near(q5.loss, 0.15) && near(q2.margin, 1.5) && near(q5.margin, 0.6), 'levierul schimbă marja, nu pierderea la stop');
+ok(!q2.ok && qn.ok && near(Pa.size(1000, 0.001, 2).amount, 1000), `la 30 USDT poziția e sub minim; e nevoie de ~${Math.ceil(q2.needBalance)} USDT la stop de 5%`);
+ok(Pa.size(100, 0.15, 5).safe === true && Pa.size(100, 0.17, 5).safe === false && Pa.size(100, 0.17, 2).safe, 'avertizează când stopul e prea aproape de lichidare');
 console.log(fails ? `${fails} FAIL` : 'ALL OK'); process.exitCode = fails ? 1 : 0;

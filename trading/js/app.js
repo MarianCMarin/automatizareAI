@@ -200,6 +200,9 @@ async function refreshOne(tid, sym, now, events) {
 
 let busy = false;
 async function refresh() {
+  // Ecranul principal are datele lui și nu așteaptă pistele vechi.
+  const pe = [];
+  paperRefresh(pe).catch(() => { paperBusy = false; }).then(() => { pe.forEach(notifyEvent); if (tab === 'azi' || tab === 'rezultate') render(); });
   if (busy) return;
   busy = true;
   const now = Date.now(), events = [], errors = [];
@@ -219,10 +222,6 @@ async function refresh() {
   save();
   events.forEach(notifyEvent);
   render();
-  const pe = [];
-  await paperRefresh(pe).catch(() => { paperBusy = false; });
-  pe.forEach(notifyEvent);
-  if (tab === 'auto' && autoTid === 'paper') render();
 }
 
 // ---------- notificări ----------
@@ -236,11 +235,12 @@ async function notify(title, body) {
 }
 const DIR = { LONG: 'LONG (Buy)', SHORT: 'SHORT (Sell)' };
 function notifyEvent(e) {
+  if (!e.type.startsWith('paper') && !S.settings.notifyOld) return; // semnalele vechi (v5, Rapid) nu mai anunță singure
   const tf = e.tid ? ` · ${TRACKS[e.tid].label}` : '';
   if (e.type === 'opened') { const p = e.pos, part = p.entry + (p.side === 'LONG' ? 1 : -1) * P.PARTIAL_R * p.risk;
     notify(`${LABEL[p.side]} ${p.sym} x${p.leverage}${tf}`, `Pe hârtie: intrare ${fmt(p.entry)} · stop-loss ${fmt(p.stop)} · jumătate la ${fmt(part)}`); }
-  if (e.type === 'paperOpen') notify(`PE HÂRTIE · Donchian 4h: LONG ${e.x.sym}`, `Intrare ${fmt(e.x.entry)} · stop-loss ${fmt(e.x.entry * (1 - e.x.riskFrac))}. Doar test, nu recomandare.`);
-  if (e.type === 'paperClose') notify(`PE HÂRTIE · Donchian 4h: ieșire ${e.x.sym}`, `${e.x.reason} la ${fmt(e.x.exit)} · ${num(e.x.net / e.x.riskFrac)} R`);
+  if (e.type === 'paperOpen') notify(`PE HÂRTIE · INTRĂ LONG ${e.x.sym} (futures)`, `Intrare ${fmt(e.x.entry)} · stop ${fmt(e.x.entry * (1 - e.x.riskFrac))}. Suma e în aplicație.`);
+  if (e.type === 'paperClose') notify(`PE HÂRTIE · IEȘI din ${e.x.sym} (futures)`, `${e.x.reason} la ${fmt(e.x.exit)} · ${num(e.x.net / e.x.riskFrac)} R`);
   if (e.type === 'invalid') notify(`${LABEL.INVALID} ${e.sym}${tf}`, `Setup ${DIR[e.side]}, dar prețul de intrare era deja dincolo de stop. Nu intru.`);
   if (e.type === 'partial') notify(`ÎNCHIDE JUMĂTATE ${e.sym}`, `Prețul a atins ${fmt(e.price)}. Închide 50% și mută stop-loss-ul la intrare.`);
   if (e.type === 'stopmove') notify(`MUTĂ STOP-LOSS ${e.pos.sym}`, `Mută stop-loss-ul la ${fmt(e.pos.stop)} (urmărește prețul, profitul rămas e protejat).`);
@@ -389,14 +389,19 @@ function tickCountdown() {
 setInterval(tickCountdown, 1000);
 
 // ---------- randare ----------
-let tab = 'azi', sigSym = 'BTC', sigTid = 'h1', autoTid = 'h1';
+const ADV = ['semnale', 'piata', 'auto'];
+let tab = 'azi', advTab = 'semnale', sigSym = 'BTC', sigTid = 'h1', autoTid = 'h1';
 function render() {
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === (ADV.includes(tab) ? 'avansat' : tab)));
+  $('#advSeg').hidden = !ADV.includes(tab);
+  document.querySelectorAll('#advSeg button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== tab);
   $('#status').innerHTML = lastError
     ? `<span class="down">Fără date</span><br>${esc(lastError).slice(0, 40)}`
     : lastUpdate ? `<span class="live">Live</span> · ${esc(source)}<br>${new Date(lastUpdate).toLocaleTimeString('ro-RO')} · v${APP_VERSION}` : 'Se încarcă…';
-  if (tab === 'azi') { renderAzi(); tickCountdown(); }
+  if (tab === 'azi') renderAzi();
+  if (tab === 'piata') { renderPiata(); tickCountdown(); }
+  if (tab === 'rezultate') $('#rezultate').innerHTML = paperTrack();
   if (tab === 'semnale') renderSemnale();
   if (tab === 'auto') renderAuto();
   if (tab === 'profil') renderProfil();
@@ -656,7 +661,7 @@ function compassStats(list) {
 const cmpSeen = {};
 function compassNotify(sym, x) {
   const key = sym + x.time;
-  if (!x.dir || cmpSeen[sym] === key) return;
+  if (!S.settings.notifyOld || !x.dir || cmpSeen[sym] === key) return;
   const first = cmpSeen[sym] === undefined; cmpSeen[sym] = key;
   if (!first) notify(`${sym}: ${x.dir > 0 ? 'SUS ⬆' : 'JOS ⬇'} în următoarele 15 min`, `${Math.abs(x.score)} din 6 semnale de trend de acord · preț ${fmt(x.price)}`);
 }
@@ -714,10 +719,10 @@ function renderCompass() {
     <p class="note">${verdict}</p>
   </div>`;
 }
-function renderAzi() {
+function renderPiata() {
   const now = new Date(), day0 = new Date(now).setHours(0, 0, 0, 0);
   const mk = market.h1, ready = SYMBOLS.filter(s => mk[s]);
-  if (!ready.length) { $('#aziDyn').innerHTML = '<p class="muted">Se încarcă cotațiile…</p>'; return; }
+  if (!ready.length) { $('#piataDyn').innerHTML = '<p class="muted">Se încarcă cotațiile…</p>'; return; }
   const rows = ready.map(s => ({ s, m: mk[s], x: readings(mk[s], 'h1') }))
     .sort((a, b) => (!!b.m.read.side - !!a.m.read.side) || (b.x.agree - a.x.agree));
   const active = rows.filter(r => ['LONG', 'SHORT'].includes(stateOf('h1', r.s)));
@@ -731,7 +736,7 @@ function renderAzi() {
   const marks = [...todayClosed.map(r => ({ t: r.closedAt, c: r.net >= 0 ? 'var(--up)' : 'var(--down)' })),
     ...allOpen().filter(p => p.openedAt >= day0).map(p => ({ t: p.openedAt, c: 'var(--gold)' }))];
   const at = t => ((t - day0) / 864e5 * 100).toFixed(2) + '%';
-  $('#aziDyn').innerHTML = renderCompass() + `
+  $('#piataDyn').innerHTML = renderCompass() + `
     <div class="today">
       <div class="date">${now.toLocaleDateString('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <div class="head">${esc(head)}</div>
@@ -1170,7 +1175,7 @@ async function paperRefresh(events) {
         // o intrare văzută live care dispare la recalculare = semnalul live nu corespunde regulii
         Object.keys(paper.seen).forEach(k => { if (k.startsWith(`${id}:${sym}:`) && !live.has(k) && !paper.mismatch.includes(k)) paper.mismatch.push(k); });
       }
-      paper.coins[sym] = { rules: res, price: last, at: now };
+      paper.coins[sym] = { rules: res, price: last, at: now, watch: Paper.watch(bars, now) };
     } catch (e) { errs.push(sym); }
   }
   paperErr = errs;
@@ -1234,6 +1239,46 @@ function paperTrack() {
     <button class="btn ghost" data-act="paperexport">Exportă pista (CSV)</button>
     <div class="note"><b>Reguli fixate la start.</b> LONG când o lumânare de 4h închide peste maximul ultimelor 100. Stop la 2×ATR20, ieșire când închide sub minimul ultimelor 20. Risc ${C.RISK * 100}% din cont pe tranzacție, maximum ${C.MAX_POS} poziții și ${C.MAX_RISK * 100}% risc în total, levier total cel mult x${C.MAX_LEV}. „Promițător” cere, toate deodată: minimum ${C.MIN_DAYS} de zile și ${C.MIN_TRADES} de tranzacții, medie pe plus, Monte Carlo tot peste zero, pe plus cu slippage stresat și fără cele mai bune 2 tranzacții.<br><b>Răbdare:</b> în testul istoric D100 LONG a făcut cam 8 tranzacții pe lună, deci 100 pot dura în jur de un an. Pragul nu se coboară.<br>Prețuri Binance spot, nu Pionex futures. Schimbările din Profil și „Șterge simularea” nu ating pista.</div>`;
 }
+// ---------- ecranul principal: ce faci cu fiecare monedă ----------
+const futBal = () => S.settings.futBalance || Paper.CFG.BALANCE, futLev = () => S.settings.futLev === 5 ? 5 : 2;
+const ACT = { INTRA: 'INTRĂ LONG', TINE: 'ȚINE', IESI: 'IEȘI', ASTEAPTA: 'AȘTEAPTĂ', DATE: 'DATE INSUFICIENTE' };
+function renderAzi() {
+  const now = Date.now(), C = Paper.CFG, d = paperData('D100'), a = d.acc, bal = futBal(), L = futLev();
+  const got = SYMBOLS.filter(s => paper.coins[s]);
+  if (!got.length) { $('#azi').innerHTML = `<p class="muted">${paperErr.length ? 'Nu am putut citi prețurile. Reîncerc singur.' : 'Se încarcă prețurile…'}</p>`; return; }
+  const rows = SYMBOLS.map(s => ({ s, c: paper.coins[s], st: Paper.status(s, a, paper.coins[s] && paper.coins[s].watch, now) }));
+  const by = k => rows.filter(r => r.st.k === k), wait = now < C.START;
+  const buy = ({ s, c, st }) => { const x = st.x, rf = (c.price - x.stop) / c.price;
+    if (!(rf > 0)) return `<p class="todo">Prețul a ajuns deja la stop. <b>Nu intra.</b></p>`;
+    const q = Paper.size(bal, rf, L);
+    return `<div class="ep"><span>Preț acum<br><b>${fmt(c.price)}</b></span><span>Stop<br><b class="neg">${fmt(x.stop)}</b></span><span>Marja x${L}<br><b>${q.margin.toFixed(2)} USDT</b></span></div>
+      <p class="todo">${q.ok ? `Pe futures: LONG ${s} x${L}, marjă <b>${q.margin.toFixed(2)} USDT</b> (poziție de ${q.amount.toFixed(2)} USDT), stop la <b class="neg">${fmt(x.stop)}</b>. La stop pierzi cam <b>${q.loss.toFixed(2)} USDT</b>, plus costuri.`
+        : `<b>Doar pe hârtie:</b> poziția ar fi de ${q.amount.toFixed(2)} USDT, sub minimul de ordin (~${C.MIN_ORDER} USDT, presupus). Pentru semnalul ăsta ar trebui un sold de cel puțin <b>${Math.ceil(q.needBalance)} USDT</b>.`}${q.safe ? '' : ` <b class="neg">La x${L}, lichidarea e prea aproape de stop: alege un levier mai mic.</b>`} Valabil până la ${hm(x.openedAt + Paper.MS)}.</p>`; };
+  const card = r => { const { s, c, st } = r, x = st.x, u = x && c.price / x.entry - 1;
+    const body = st.k === 'INTRA' ? buy(r)
+      : st.k === 'TINE' ? `<div class="ep"><span>Intrare<br><b>${fmt(x.entry)}</b></span><span>Acum<br><b>${fmt(c.price)}</b></span><span>Pe marjă x${L}<br><b class="${u >= 0 ? 'pos' : 'neg'}">${pct(u * L)}</b></span></div>
+        <p class="todo">Ții până când prețul atinge stopul <b class="neg">${fmt(x.stop)}</b> sau o lumânare de 4h închide sub <b>${fmt(c.watch.exit)}</b>. Dacă n-ai intrat la semnal, nu intra acum.</p>`
+      : `<div class="ep"><span>Intrare<br><b>${fmt(x.entry)}</b></span><span>Ieșire<br><b>${fmt(x.exit)}</b></span><span>Pe marjă x${L}<br><b class="${x.net >= 0 ? 'pos' : 'neg'}">${pct(x.net * L)}</b></span></div>
+        <p class="todo">${esc(x.reason[0].toUpperCase() + x.reason.slice(1))}, ${ago(x.closedAt)}. Dacă poziția e încă deschisă, regula spune să o închizi.</p>`;
+    return `<div class="entry ${st.k === 'IESI' ? 'short' : 'long'} act"><div class="eh"><b>${ACT[st.k]} · ${s}</b><span class="tag">futures x${L} · pe hârtie</span></div>${body}</div>`; };
+  const quiet = by('ASTEAPTA').sort((p, q) => p.c.watch.level / p.c.price - q.c.watch.level / q.c.price).map(({ s, c }) => { const skip = d.open.some(o => o.sym === s);
+    return `<div class="pair"><div class="coin" style="background:${COLORS[s]}22;color:${COLORS[s]}">${s[0]}</div>
+      <div class="nm"><b>${s}</b><small>${skip ? 'semnal pornit, dar contul nu are loc' : `intră dacă închide peste ${fmt(c.watch.level)}`}</small></div>
+      <div class="ch"><div>${fmt(c.price)}</div><small class="muted">${skip ? '' : c.price < c.watch.level ? `mai are ${((c.watch.level / c.price - 1) * 100).toFixed(1)}%` : 'peste prag, aștept închiderea'}</small></div></div>`; }).join('');
+  const n = k => by(k).length, act = n('INTRA') + n('IESI'), next = (Math.floor(now / Paper.MS) + 1) * Paper.MS;
+  const head = a.haltedAt != null ? 'OPRIT: contul a scăzut cu 10% de la vârf. Nu se mai intră.' : n('INTRA') ? `INTRĂ LONG: ${by('INTRA').map(r => r.s).join(', ')}` : n('IESI') ? `IEȘI: ${by('IESI').map(r => r.s).join(', ')}` : n('TINE') ? `ȚINE: ${by('TINE').map(r => r.s).join(', ')}` : n('ASTEAPTA') ? 'AȘTEAPTĂ' : 'DATE INSUFICIENTE. Reîncerc singur.';
+  $('#azi').innerHTML = `
+    <div class="today"><div class="date">Futures · LONG x${L} · pe hârtie</div><div class="head">${head}</div>
+      <div class="date">${wait ? `Pornește ${time(C.START)}. Până atunci nu apar semnale.` : `${act || n('ASTEAPTA') + n('TINE') === 0 ? '' : 'Nimic de făcut acum. '}Următoarea verificare la ${hm(next)}.`}</div></div>
+    ${['INTRA', 'IESI', 'TINE'].flatMap(by).map(card).join('')}
+    ${quiet ? `<h3>Așteaptă <small>cele mai aproape de semnal sunt sus</small></h3><div class="card" style="padding:4px 12px">${quiet}</div>` : ''}
+    ${n('DATE') ? `<p class="note"><b>${ACT.DATE}:</b> ${by('DATE').map(r => r.s).join(', ')}. Nu dau semnal pe date vechi. Reîncerc singur.</p>` : ''}
+    <h3>Levier <small>schimbă marja, nu riscul</small></h3>
+    <div class="seg">${[2, 5].map(v => `<button data-futlev="${v}" class="${v === L ? 'on' : ''}">x${v}</button>`).join('')}</div>
+    <button class="btn ghost" data-act="futbal">Sold pentru calcul: ${bal} USDT · schimbă</button>
+    <p class="note">Regula pierde des câte puțin și câștigă rar mai mult; în test au fost și peste 20 de pierderi la rând. Încă nu e confirmată pe date noi. Risc ${C.RISK * 100}% din sold la fiecare intrare, la x2 și la x5. Pista măsoară contul cu levier total de cel mult x${C.MAX_LEV} și ${C.MAX_POS} poziții.</p>`;
+}
+
 function paperCsv() {
   const head = 'regula,simbol,semnal_lumanare_inchisa,intrare_la,intrare_trigger,intrare_executie,stop_initial,iesire_la,iesire_trigger,iesire_executie,motiv,comision_pct,slippage_pct,funding_pct,net_pct,rezultat_R,vazut_la,pret_live_intrare,iesire_vazuta_la,pret_live_iesire';
   const iso = t => t ? new Date(t).toISOString() : '', p = x => x == null ? '' : (x * 100).toFixed(4);
@@ -1245,8 +1290,7 @@ function paperCsv() {
 }
 
 function renderAuto() {
-  const seg = `<div class="seg">${TRACK_IDS.map(t => `<button data-autotid="${t}" class="${t === autoTid ? 'on' : ''}">${TRACKS[t].name}</button>`).join('')}<button data-autotid="paper" class="${autoTid === 'paper' ? 'on' : ''}">Donchian 4h · hârtie</button></div>`;
-  if (autoTid === 'paper') { $('#auto').innerHTML = seg + paperTrack(); return; }
+  const seg = `<div class="seg">${TRACK_IDS.map(t => `<button data-autotid="${t}" class="${t === autoTid ? 'on' : ''}">${TRACKS[t].name}</button>`).join('')}</div>`;
   const T = TRACKS[autoTid], st = stats(autoTid), s = S.settings;
   const open = Object.values(S.tracks[autoTid].positions);
   const openHtml = open.length ? open.map(pos => {
@@ -1310,7 +1354,8 @@ function renderProfil() {
       <label class="f">Funding presupus (% la 8 ore)</label>
       <input id="funding8h" type="number" step="0.001" value="${+(Pilot.costs(s).funding8h * 100).toFixed(4)}">
       <small class="muted">Folosit doar când nu am rata publicată pentru decontarea respectivă. ${S.fundingSrc ? `Ultima rată citită: ${esc(S.fundingSrc.name)}, ${time(S.fundingSrc.at)}.` : 'Încă nicio rată citită.'}</small>
-      <div class="switch"><span><b>Notificări</b><small>La semnale, profit parțial și închideri, cât timp aplicația e deschisă sau în fundal.</small></span><input id="notif" type="checkbox" ${s.notify ? 'checked' : ''}></div>
+      <div class="switch"><span><b>Notificări</b><small>La INTRĂ și IEȘI, cât timp aplicația e deschisă sau în fundal.</small></span><input id="notif" type="checkbox" ${s.notify ? 'checked' : ''}></div>
+      <div class="switch"><span><b>Și semnalele vechi</b><small>v5 și Rapid, din Avansat. În teste au pierdut.</small></span><input id="notifOld" type="checkbox" ${s.notifyOld ? 'checked' : ''}></div>
       <button class="btn ghost" data-act="export">Exportă istoricul (CSV)</button>
       <button class="btn ghost danger" data-act="reset">Șterge simularea</button>
     </div>
@@ -1488,7 +1533,7 @@ function embed(sel, name, cfg) {
 }
 
 // ---------- evenimente ----------
-function go(t) { tab = t; render(); if (t === 'grafic') { renderChart(); chartLoop(); } window.scrollTo(0, 0); }
+function go(t) { if (t === 'avansat') t = advTab; if (ADV.includes(t)) advTab = t; tab = t; render(); if (t === 'grafic') { renderChart(); chartLoop(); } window.scrollTo(0, 0); }
 document.addEventListener('click', async e => {
   const pk = e.target.closest('[data-pick]');
   if (pk) { [sigTid, sigSym] = pk.dataset.pick.split(':'); render(); document.querySelector('#semnale .seg') && document.querySelector('#semnale .seg').scrollIntoView({ behavior: 'smooth' }); return; }
@@ -1507,6 +1552,8 @@ document.addEventListener('click', async e => {
   if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copiat ✓'; } catch (_) {} }
   if (b.dataset.act === 'refresh') { b.textContent = 'Se actualizează…'; refresh(); }
   if (b.dataset.act === 'export') exportCsv();
+  if (b.dataset.futlev) { S.settings.futLev = +b.dataset.futlev; save(); render(); }
+  if (b.dataset.act === 'futbal') { const v = parseFloat((prompt('Câți USDT iei în calcul pe futures?', futBal()) || '').replace(',', '.')); if (v > 0) { S.settings.futBalance = v; save(); render(); } }
   if (b.dataset.act === 'paperexport') paperCsv();
   if (b.dataset.act === 'wf') runWalkForward();
   if (b.dataset.act === 'wfold') runOldPeriod();
@@ -1522,6 +1569,7 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'feeRate') { const v = +e.target.value; if (v >= 0 && v <= 0.5) { S.settings.feeRate = v / 100; save(); } }
   if (e.target.id === 'funding8h') { const v = +e.target.value; if (Math.abs(v) <= 1) { S.settings.funding8h = v / 100; save(); } }
   if (e.target.id === 'margin') { S.settings.margin = Math.max(10, +e.target.value || 100); save(); }
+  if (e.target.id === 'notifOld') { S.settings.notifyOld = e.target.checked; save(); }
   if (e.target.id === 'autoSw') { S.settings.auto = e.target.checked; save(); }
   if (e.target.id === 'notif') {
     let ok = e.target.checked;

@@ -1,5 +1,6 @@
 // Crypto AI — pista pe hârtie „Donchian 4h · doar LONG” (de la 31.12.2026, 00:00 UTC).
 // Regulile și limitele de mai jos au fost fixate ÎNAINTE de start și nu se schimbă după rezultate.
+// Futures cu levier: comision taker, slippage și funding. Levierul scade marja blocată, nu mărește riscul.
 // Fără ordine pe exchange: doar simulare pe prețuri publice. Nu deblochează nimic.
 //
 // Două niveluri, ținute separat:
@@ -67,6 +68,29 @@
       avgNotional: all.length ? all.reduce((a, x) => a + x.notional, 0) / all.length : null };
   }
 
+  // ---------- ce arată ecranul principal ----------
+  // Pragurile de acum, doar din lumânări închise: peste `level` intră, sub `exit` iese (la închiderea lumânării de 4h).
+  function watch(bars, now, n = 100) {
+    const c = bars.filter(k => k.time + MS <= now);
+    if (c.length < n) return null;
+    return { level: Math.max(...c.slice(-n).map(k => k.high)), exit: Math.min(...c.slice(-20).map(k => k.low)), last: c[c.length - 1].time };
+  }
+  // INTRA doar în lumânarea imediat de după semnal; IESI rămâne afișat 24 de ore. Urmează contul, nu toate semnalele.
+  function status(sym, acc, w, now) {
+    if (!w || now - (w.last + MS) > MS + 10 * 60000) return { k: 'DATE' };
+    const o = acc.open.find(x => x.sym === sym);
+    if (o) return { k: now - o.openedAt < MS ? 'INTRA' : 'TINE', x: o };
+    const t = acc.taken.filter(x => x.sym === sym).sort((a, b) => b.closedAt - a.closedAt)[0];
+    return t && now - t.closedAt < DAY ? { k: 'IESI', x: t } : { k: 'ASTEAPTA' };
+  }
+  // Valoarea poziției pentru soldul dat și marja ei la levierul L. Riscul rămâne același la orice levier.
+  // `safe`: stopul e destul de departe de lichidarea aproximativă (1/L), cu o rezervă de 20%.
+  function size(balance, riskFrac, L) {
+    const amount = Math.min(balance * CFG.RISK / riskFrac, balance * CFG.MAX_LEV / CFG.MAX_POS);
+    return { amount, margin: amount / L, loss: amount * riskFrac, ok: amount >= CFG.MIN_ORDER, safe: riskFrac < 0.8 / L,
+      needBalance: Math.max(CFG.MIN_ORDER * riskFrac / CFG.RISK, CFG.MIN_ORDER * CFG.MAX_POS / CFG.MAX_LEV) };
+  }
+
   const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const rOf = t => t.net / t.riskFrac;
   function seeded(s) { return () => (s = (s * 16807) % 2147483647) / 2147483647; }
@@ -86,6 +110,6 @@
     return e;
   }
 
-  const api = { CFG, RULES, MS, FROM, runRule, account, evaluate };
+  const api = { CFG, RULES, MS, FROM, runRule, account, evaluate, watch, status, size };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Paper = api;
 })(typeof self !== 'undefined' ? self : this);

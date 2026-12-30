@@ -110,6 +110,12 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - D100 e candidatul principal; D55 și D20 sunt comparatoare, cu conturi separate;
    - „doar LONG” și D100 au fost alese după rezultate, deci sunt o ipoteză pe care o verifică doar pista;
    - se judecă la minimum 90 de zile și 100 de tranzacții închise. La ~8 pe lună, asta poate dura în jur de un an; pragul nu se coboară.
+
+   **Tot în v23, ecranul final** (Marian: fără alte teste și variante, aplicația trebuie folosită):
+   - **Azi** arată doar regula D100 LONG, pe **futures cu levier**: INTRĂ LONG, ȚINE, IEȘI sau AȘTEAPTĂ, cu marja, stopul și pierderea la stop;
+   - levierul (x2 sau x5) schimbă marja, nu riscul. La 30 USDT, poziția e de obicei sub minimul de ordin presupus (5 USDT), iar ecranul spune ce sold ar trebui;
+   - **Rezultate** e pista pe hârtie; semnalele v5, Rapid și testele sunt în **Avansat**, iar notificările lor sunt oprite implicit;
+   - Marian vrea futures cu levier, nu spot.
 5. **Etichete și Rapid.** ✅ Făcută în v18:
    - SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE în Azi, Semnale și notificări;
    - setup-ul nu mai e formulat ca recomandare;
