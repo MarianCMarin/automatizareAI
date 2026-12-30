@@ -484,6 +484,7 @@ export function direct({ items, music, musicBeats, options, timeline }) {
     for (const it of talking) {
       const segs = [];
       const wc = wordCuts(it.analysis.transcript);
+      (it.analysis.transcript || []).forEach(c => { if (c.w && c.w.length) { c.w = fixWords(c.w); c.text = applyFixes(c.w.filter(x => !x.cut).map(x => x.w).join(' ')); } });
       nWordCuts += wc.length;
       const groups = findTakes(it.analysis.transcript, it.media.id);
       const rr = takeRanges(it.analysis.transcript, groups, options.takeChoice).concat(wc);
@@ -498,7 +499,10 @@ export function direct({ items, music, musicBeats, options, timeline }) {
         }
         return [s, e];
       };
-      const spoken = subtract(it.analysis.segments.map(widen), rr);
+      // după lărgire, bucățile vecine se pot suprapune: se unesc, altfel aceeași bucată de sunet s-ar auzi de două ori
+      const wide = it.analysis.segments.map(widen).sort((a, b) => a[0] - b[0]), merged = [];
+      for (const g of wide) { const l = merged[merged.length - 1]; if (l && g[0] <= l[1] + 0.02) l[1] = Math.max(l[1], g[1]); else merged.push([...g]); }
+      const spoken = subtract(merged, rr);
       for (const [s, e] of trimEdges(spoken, it.analysis.transcript)) {
         // planurile lungi se rup în două-trei cadre cu încadrare diferită
         const n = Math.max(1, Math.round((e - s) / maxShot));
@@ -631,7 +635,7 @@ const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Corecturile tale au întâietate; lista se completează singură din ce corectezi tu.
 const deacc = w => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const EN = {
-  'risarci': 'research', 'risarciul': 'research-ul', 'riserci': 'research', 'riseci': 'research', 'risarch': 'research', 'ri sarci': 'research', 'ri serci': 'research', 'risorci': 'research',
+  'risarci': 'research', 'risarcii': 'research', 'risarciuri': 'research-uri', 'risarciul': 'research-ul', 'riserci': 'research', 'riseci': 'research', 'risarch': 'research', 'ri sarci': 'research', 'ri serci': 'research', 'risorci': 'research',
   'promt': 'prompt', 'promptul': 'prompt-ul', 'prompturi': 'prompt-uri', 'promturi': 'prompt-uri',
   'ceat gpt': 'ChatGPT', 'ciat gpt': 'ChatGPT', 'chat gpt': 'ChatGPT', 'cet gpt': 'ChatGPT', 'ceatgpt': 'ChatGPT', 'chatgpt': 'ChatGPT', 'ceat gi pi ti': 'ChatGPT', 'ciat gi pi ti': 'ChatGPT',
   'clod': 'Claude', 'clodul': 'Claude', 'claud': 'Claude', 'cloud cod': 'Claude Code', 'clod cod': 'Claude Code', 'claude cod': 'Claude Code',
@@ -676,8 +680,36 @@ function applyEN(text) {
   }
   return out.join('');
 }
+// Cuvintele, reparate unul câte unul înainte de montaj (ca și subtitrarea cuvânt cu cuvânt să iasă corect):
+// „-a”, „-ti” se lipesc de cuvântul dinainte; „EI” spus ca „AI” rămâne AI; diacriticele lipsă se pun la loc.
+const RO_W = { 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată' };
+const RO_2 = { 'acela si': 'același', 'aceea si': 'aceeași', 'acelasi': 'același', 'si-a': 'și-a', 'si-au': 'și-au', 'fara-ti': 'fără-ți' };
+export function fixWords(ws) {
+  if (!ws || !ws.length) return ws;
+  const fx = w => { const m = w.match(/^([^\p{L}\p{N}-]*)([\p{L}\p{N}-]+)([^\p{L}\p{N}]*)$/u); if (!m) return w; const lo = m[2].toLowerCase(); let r = lo === 'ei' && m[2] === 'EI' ? 'AI' : RO_W[lo]; if (!r) return w; if (m[2][0] !== m[2][0].toLowerCase() && r !== 'AI') r = r[0].toUpperCase() + r.slice(1); return m[1] + r + m[3]; };
+  const out = [];
+  for (const x of ws) {
+    const prev = out[out.length - 1];
+    // „-a”, „-ti”, „-ul” rostite lipit: se pun pe cuvântul de dinainte
+    if (prev && /^-\p{L}/u.test(x.w) && !/[.!?,]$/.test(prev.w) && !!prev.cut === !!x.cut) { prev.w = prev.w + x.w.replace(/^-ti\b/, '-ți'); prev.e = Math.max(prev.e, x.e); continue; }
+    if (/^-ti\b/.test(x.w)) x.w = x.w.replace(/^-ti\b/, '-ți');
+    out.push(x);
+  }
+  for (let i = 0; i < out.length; i++) {
+    const a = out[i], b = out[i + 1];
+    if (b && !a.cut && !b.cut) { const two = (deacc(norm(a.w)) + ' ' + deacc(norm(b.w))).replace(/[.,!?]/g, ''); if (RO_2[two]) { const tail = (b.w.match(/[.,!?;:]+$/) || [''])[0]; a.w = (a.w[0] !== a.w[0].toLowerCase() ? RO_2[two][0].toUpperCase() + RO_2[two].slice(1) : RO_2[two]) + tail; a.e = b.e; out.splice(i + 1, 1); continue; } }
+    const lone = RO_2[deacc(norm(a.w)).replace(/[.,!?]/g, '')]; if (lone) { const tail = (a.w.match(/[.,!?;:]+$/) || [''])[0]; a.w = (a.w[0] !== a.w[0].toLowerCase() ? lone[0].toUpperCase() + lone.slice(1) : lone) + tail; continue; }
+    a.w = fx(a.w);
+  }
+  return out;
+}
+// greșeli de scriere pe care Whisper le face în română (diacritice puse greșit sau lipsă)
+const RO = { 'gărantează': 'garantează', 'gărantez': 'garantez', 'gărantat': 'garantat', 'gărantie': 'garanție', 'continut': 'conținut', 'continutul': 'conținutul', 'continutului': 'conținutului', 'servici': 'servicii' };
+function applyRO(text) {
+  return text.replace(/[\p{L}-]+/gu, w => { const r = RO[w.toLowerCase()]; if (!r) return w; return w[0] !== w[0].toLowerCase() ? r[0].toUpperCase() + r.slice(1) : r; });
+}
 export function applyFixes(text, fixes = getFixes()) {
-  let out = applyEN(text);
+  let out = applyRO(applyEN(text));
   // întâi expresiile din mai multe cuvinte
   for (const k of Object.keys(fixes).filter(k => k.includes(' ')).sort((x, y) => y.length - x.length)) {
     const re = new RegExp('(^|[^\\p{L}\\p{N}])' + k.split(' ').map(escRe).join('[^\\p{L}\\p{N}]+') + '(?=$|[^\\p{L}\\p{N}])', 'giu');
