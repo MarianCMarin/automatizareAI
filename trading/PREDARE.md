@@ -1,6 +1,6 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v20**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v21**.
 
 ## Ce face aplicația
 - **Ce dă:** semnale de intrare și de ieșire, Long și Short, pentru futures cu levier x2 sau x5 pe Pionex. Ordinele le pune Marian manual.
@@ -87,6 +87,13 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - criteriul fix: medie peste bază, Monte Carlo tot peste zero, minimum 100 de tranzacții, pe plus și la slippage stresat.
 
    Rezultatul pe date reale: încă nerulat.
+
+   **v21: strategiile propuse de ChatGPT** (pe 30.12.2026, la cererea lui Marian), în `js/strategies.js`:
+   - Donchian 20/55/100, pe 4h și pe 1 zi;
+   - squeeze + breakout, pe 4h și pe 1 zi;
+   - funding extrem, pe 4h.
+
+   Același criteriu fix. Regulile sunt în SIMULARE.md. Tot în v21: la test, tranzacția aparține lunii în care s-a deschis. Rezultatul pe date reale: încă nerulat.
 5. **Etichete și Rapid.** ✅ Făcută în v18:
    - SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE în Azi, Semnale și notificări;
    - setup-ul nu mai e formulat ca recomandare;
@@ -103,9 +110,10 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
   - `js/pilot.js`: strategia și execuția simulată;
   - `js/stats.js`: contul simulat;
   - `js/walkforward.js`: testul walk-forward;
+  - `js/strategies.js`: strategiile noi testate (Donchian, squeeze, funding extrem);
   - `js/app.js`: interfața;
   - `SIMULARE.md`: formulele.
-- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js` și `node trading/tests/walkforward.test.js`.
+- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js` `node trading/tests/walkforward.test.js` și `node trading/tests/strategies.test.js`.
 - **Versiune nouă:** se schimbă numărul în patru locuri:
   - `version.txt`;
   - `?v=N` în `index.html`;

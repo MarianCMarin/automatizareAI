@@ -863,6 +863,7 @@ async function runWalkForward() {
   // candidații: baza (v5) și variantele A–I (Etapa 4); fiecare schimbă o regulă, în afară de combinația H aprobată de Marian
   const CANDS = ['v5', ...WalkForward.VARIANTS.map(v => v.id)];
   const scen = Object.keys(Pilot.SLIPPAGE), trades = Object.fromEntries(scen.map(k => [k, Object.fromEntries(CANDS.map(c => [c, []]))]));
+  const stratTrades = {}, stratInfo = {};
   const info = { coins: [], missing: [], fundingKnown: 0, fundingEst: 0, invalid: 0, openAtEnd: 0, first: Infinity, last: 0 };
   try {
     // o monedă al cărei istoric n-a putut fi citit se mai încearcă o dată la final
@@ -887,6 +888,22 @@ async function runWalkForward() {
         if (c === 'I' && k === Pilot.costs(s).slipName) info.unfilled = (info.unfilled || 0) + res.unfilled;
         if (c === 'v5' && k === Pilot.costs(s).slipName) { info.invalid += res.invalid; info.openAtEnd += res.openAtEnd; res.trades.forEach(r => { info.fundingKnown += r.fundingN - r.fundingEst; info.fundingEst += r.fundingEst; }); }
       }
+      // Strategiile noi (ideile ChatGPT), pe 4h și pe 1 zi, separat: semnalele o dată, simularea pe fiecare scenariu de slippage.
+      wfState.msg = `Testez strategiile noi pe ${sym}…`; render();
+      await new Promise(r => setTimeout(r, 0));
+      const fundList = [...fm.entries()].map(([t, r]) => ({ t, r }));
+      for (const tf of Object.keys(Strategies.TF)) {
+        const T = Strategies.TF[tf], ms = T.h * HOUR, bars = Strategies.aggregate(K, T.h);
+        for (const st of Strategies.LIST) {
+          if (st.only && st.only !== tf) continue;
+          const cnt = ((stratInfo[tf] = stratInfo[tf] || {})[st.id] = stratInfo[tf][st.id] || { filtered: 0, kept: 0, events: 0, confirmed: 0 });
+          const sig = st.sig(bars, ms, fundList, cnt);
+          for (const k of scen) {
+            const res = Strategies.simulate(sym, bars, ms, sig, { costs: Pilot.costs({ ...s, slip: k }), leverage: s.leverage, margin: s.margin, id: st.id, iv: tf, funding: (x, t) => fm.has(t) ? fm.get(t) : null });
+            (((stratTrades[k] = stratTrades[k] || {})[tf] = stratTrades[k][tf] || {})[st.id] = stratTrades[k][tf][st.id] || []).push(...res.trades);
+          }
+        }
+      }
       info.coins.push(sym); info.first = Math.min(info.first, K[0].time); info.last = Math.max(info.last, K[K.length - 1].time + HOUR);
     }
     if (!info.coins.length) throw new Error('Nu am putut citi istoricul pentru nicio monedă. Încearcă din nou mai târziu.');
@@ -907,12 +924,69 @@ async function runWalkForward() {
     }
     // Criteriul fix: o variantă trece doar dacă rămâne pe plus și cu slippage stresat.
     for (const k of scen) for (const [id, c] of Object.entries(out.scen[k].cmp)) c.passesAll = c.passes && out.scen.stresat.cmp[id].expR > 0;
+    out.strat = stratSummary(stratTrades, stratInfo, trades, scen, info, out.main);
     wfResult = out;
     try { localStorage.setItem(WF_KEY, JSON.stringify(out)); } catch (e) {}
     wfState = { running: false, msg: '', err: null };
   } catch (e) { wfState = { running: false, msg: '', err: e.message }; }
   render();
 }
+// Strategiile noi: fiecare interval (4h, 1 zi) are ferestrele lui (antrenare 180 / 365 de zile, test 30, pas 30).
+// Baza v5 se măsoară pe aceleași luni de test. Același criteriu fix; în plus, detaliile cerute: long/short, costuri,
+// risc, pe monede, pe ferestre și rezultatul fără cele mai bune 2 tranzacții.
+function stratSummary(stratTrades, stratInfo, trades, scen, info, main) {
+  const out = {}, D = WalkForward.DAY;
+  const rOf = r => r.riskFrac > 0 ? r.net / r.riskFrac : 0;
+  for (const tf of Object.keys(Strategies.TF)) {
+    const T = Strategies.TF[tf];
+    const fs = WalkForward.folds(info.first + T.warmDays * D, info.last, { TRAIN_DAYS: T.trainDays, TEST_DAYS: 30, STEP_DAYS: 30 });
+    if (!fs.length || !stratTrades[main] || !stratTrades[main][tf]) continue;
+    const res = { nFolds: fs.length, firstTest: fs[0].testFrom, trainDays: T.trainDays, cmp: {}, extra: {}, info: stratInfo[tf] };
+    for (const k of scen) res.cmp[k] = WalkForward.compare({ v5: trades[k].v5, ...stratTrades[k][tf] }, 'v5', fs);
+    for (const [id, c] of Object.entries(res.cmp[main])) { c.passesAll = c.passes && res.cmp.stresat[id].expR > 0; if (c.ci) c.ci = { lo: c.ci.lo, hi: c.ci.hi }; }
+    for (const k of scen) if (k !== main) for (const c of Object.values(res.cmp[k])) delete c.ci;
+    for (const id of Object.keys(stratTrades[main][tf])) {
+      const rows = fs.flatMap(f => WalkForward.inTest(stratTrades[main][tf][id], f.testFrom, f.testTo)).sort((a, b) => a.closedAt - b.closedAt);
+      const pf = Stats.perf(rows, 1e9), side = sd => { const x = rows.filter(r => r.side === sd); return { n: x.length, expR: WalkForward.expR(x), net: x.reduce((a, r) => a + r.netUsdt, 0) }; };
+      const rs = rows.map(rOf).sort((a, b) => b - a), top2 = rs.slice(2);
+      res.extra[id] = { n: rows.length, pf: pf.pf, maxDD: pf.maxDD, lossStreak: pf.lossStreak, fees: pf.fees, slip: pf.slip, funding: pf.funding,
+        long: side('LONG'), short: side('SHORT'), byCoin: pf.byCoin.map(c => ({ key: c.key, n: c.n, net: c.net })),
+        exTop2: top2.length ? top2.reduce((a, x) => a + x, 0) / top2.length : null, perFold: fs.map(f => WalkForward.inTest(stratTrades[main][tf][id], f.testFrom, f.testTo).length) };
+    }
+    out[tf] = res;
+  }
+  return out;
+}
+function stratPanel(R) {
+  if (!R.strat) return '<p class="note">Rezultatul salvat e dinaintea strategiilor noi. Apasă „Refă testul walk-forward”.</p>';
+  const name = id => (Strategies.LIST.find(x => x.id === id) || {}).name || id;
+  const ci = c => c.ci ? `${num(c.ci.lo)} … ${num(c.ci.hi)}` : '–';
+  return Object.entries(R.strat).map(([tf, x]) => {
+    const c = x.cmp[R.main], st = x.cmp.stresat, b = c.v5;
+    const ids = Object.keys(c).filter(id => id !== 'v5');
+    const pass = ids.filter(id => c[id].passesAll);
+    const rows = ids.map(id => `<tr><td><b>${esc(name(id))}</b></td><td>${c[id].n}</td><td class="${cls(c[id].expR)}">${num(c[id].expR)}</td><td class="${cls(c[id].net)}">${usd(c[id].net)}</td><td>${ci(c[id])}</td><td class="${cls(st[id].expR)}">${num(st[id].expR)}</td><td>${c[id].passesAll ? '<b class="up">trece</b>' : '<span class="down">nu</span>'}</td></tr>`).join('');
+    const det = ids.map(id => {
+      const e = x.extra[id], inf = x.info && x.info[id];
+      const coins = e.byCoin.sort((p, q) => q.net - p.net).map(k => `${k.key} ${usd(k.net)} (${k.n})`).join(' · ');
+      return `<details><summary>${esc(name(id))} · detalii</summary><table class="mini">
+        <tr><td>LONG / SHORT</td><td>${e.long.n} tr., ${num(e.long.expR)} R, ${usd(e.long.net)} / ${e.short.n} tr., ${num(e.short.expR)} R, ${usd(e.short.net)}</td></tr>
+        <tr><td>Profit factor</td><td>${num(e.pf)}</td></tr>
+        <tr><td>Scădere maximă / serie de pierderi</td><td>−${e.maxDD.toFixed(2)} USDT / ${e.lossStreak}</td></tr>
+        <tr><td>Comisioane / slippage / funding</td><td>${usd(-e.fees)} / ${usd(-e.slip)} / ${usd(e.funding)}</td></tr>
+        <tr><td>Medie fără cele mai bune 2 tranzacții</td><td class="${cls(e.exTop2)}">${num(e.exTop2)} R</td></tr>
+        ${inf && (inf.kept || inf.filtered) ? `<tr><td>Spargeri eliminate de compresie</td><td>${inf.filtered} din ${inf.filtered + inf.kept}</td></tr>` : ''}
+        ${inf && inf.events ? `<tr><td>Evenimente funding extrem / confirmate de preț</td><td>${inf.events} / ${inf.confirmed}</td></tr>` : ''}
+        <tr><td>Tranzacții pe fiecare lună de test</td><td>${e.perFold.join(' · ')}</td></tr>
+        <tr><td>Pe monede</td><td>${coins || '–'}</td></tr></table></details>`;
+    }).join('');
+    return `<h3>Strategii noi · ${tf === '1d' ? '1 zi' : tf}</h3>
+      <div class="verdict ${pass.length ? 'ok' : ''}"><b>${pass.length ? `${pass.map(name).join(', ')} ${pass.length === 1 ? 'trece' : 'trec'} criteriul fix.` : 'Niciuna nu trece criteriul fix.'}</b><small>${x.nFolds} luni de test (antrenare ${x.trainDays} de zile, test 30, pas 30), de la ${new Date(x.firstTest).toLocaleDateString('ro-RO')}. Baza v5 pe aceleași luni: ${b.n} tranzacții, ${num(b.expR)} R. ${pass.length ? 'Urmează confirmarea pe hârtie, live, câteva săptămâni; decizia despre bani reali e a ta.' : 'Rezultatul e „niciuna nu trece”: nu ajustăm pragurile până apare una pe plus.'}</small></div>
+      <div class="card" style="padding:6px 10px"><table class="mini"><tr><th>Strategie</th><th>n</th><th>R medie</th><th>Net</th><th>MC 90% (R)</th><th>Stresat R</th><th></th></tr>${rows}</table>
+      <small class="muted">Toate cu ordine de piață (taker) la intrare. Trece doar cu medie peste bază, tot intervalul peste zero, minimum ${R.wf.MIN_PASS_TRADES || 100} de tranzacții și pe plus cu slippage stresat.</small>${det}</div>`;
+  }).join('');
+}
+
 // Etapa 4: fiecare variantă pe aceleași luni de test ca baza. „Trece” = medie peste bază, tot intervalul Monte Carlo
 // peste zero și cel puțin 20 de tranzacții. Chiar și așa, schimbarea regulilor live e decizia lui Marian.
 function variantsPanel(R, x) {
@@ -957,6 +1031,7 @@ function wfPanel() {
       ${x.insufficientFolds ? `<small class="muted">* sub ${R.wf.MIN_TRAIN_TRADES} tranzacții pe antrenare: alegerea nu are încredere, rămâne regula de bază.</small>` : ''}</div>
     <h3>Etapa 4 · variantele față de bază</h3>
     ${variantsPanel(R, x)}
+    ${stratPanel(R)}
     <p class="note">Alte scenarii de slippage, pe aceleași luni de test (baza): ${other}.<br>
       Date: Binance, lumânări de 1h, ${d(i.first)} – ${d(i.last)}, monede ${i.coins.join(', ')}${i.missing.length ? ` (fără istoric: ${i.missing.join(', ')})` : ''}. Levier x${R.leverage}, marjă ${R.margin} USDT, sold ${R.balance} USDT, reguli ${esc(R.rules)}. Funding: ${i.fundingKnown} decontări cu rata istorică Binance Futures, ${i.fundingEst} presupuse. Setup-uri invalidate: ${i.invalid}. Rulat ${time(R.at)}.<br>
       <b>Limite:</b> ieșirile se verifică pe lumânări de 1h; când stopul și ținta sunt în aceeași lumânare, stopul e considerat primul (prudent). Prețurile sunt de la Binance spot, nu de la Pionex futures. Regulile v5 au fost alese înainte, pe date care se suprapun parțial cu acest istoric; doar lunile de după alegerea lor sunt cu adevărat nevăzute.</p>
@@ -1255,7 +1330,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '20';
+var APP_VERSION = '21';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

@@ -141,8 +141,11 @@
 
   const expR = rows => { const w = rows.filter(r => r.riskFrac > 0); return w.length ? w.reduce((a, r) => a + r.net / r.riskFrac, 0) / w.length : null; };
   const sumUsdt = rows => rows.reduce((a, r) => a + r.netUsdt, 0);
-  // O tranzacție aparține ferestrei în care s-a DESCHIS și trebuie să se fi închis în ea (fără informație din viitor).
+  // Antrenare: tranzacția trebuie deschisă ȘI închisă în fereastră, ca alegerea să nu folosească nimic de după ea.
   const inWin = (rows, from, to) => rows.filter(r => r.openedAt >= from && r.openedAt < to && r.closedAt < to);
+  // Test: contează luna în care tranzacția s-a DESCHIS, chiar dacă se închide după (regulile erau deja fixate).
+  // Altfel ar fi tăiate tocmai tranzacțiile lungi, de trend.
+  const inTest = (rows, from, to) => rows.filter(r => r.openedAt >= from && r.openedAt < to);
 
   // candidates: { nume: [tranzacții pe tot istoricul] }; baseline = numele regulii de bază.
   // Pe fiecare fereastră: se alege candidatul cu cea mai bună medie în R pe antrenare (minimum 20 de tranzacții),
@@ -157,7 +160,7 @@
         train[name] = { n: tr.length, expR: expR(tr), net: sumUsdt(tr) };
         if (tr.length >= o.MIN_TRAIN_TRADES && train[name].expR != null && train[name].expR > best) { best = train[name].expR; pick = name; }
       }
-      const te = inWin(candidates[pick], f.testFrom, f.testTo);
+      const te = inTest(candidates[pick], f.testFrom, f.testTo);
       oos.push(...te);
       out.push({ ...f, pick, train: train[pick], trainAll: train, enough: train[pick].n >= o.MIN_TRAIN_TRADES,
         test: { n: te.length, expR: expR(te), net: sumUsdt(te) } });
@@ -187,7 +190,7 @@
   // Fiecare variantă față de bază, pe ACELEAȘI luni de test (fără alegere): câte tranzacții, media în R, net,
   // în câte luni a bătut baza și intervalul Monte Carlo. „Trece” doar dacă media e peste bază ȘI tot intervalul e peste zero.
   function compare(candidates, baseline, fs, minN = WF.MIN_PASS_TRADES) {
-    const testRows = rows => fs.flatMap(f => inWin(rows, f.testFrom, f.testTo)).sort((a, b) => a.closedAt - b.closedAt);
+    const testRows = rows => fs.flatMap(f => inTest(rows, f.testFrom, f.testTo)).sort((a, b) => a.closedAt - b.closedAt);
     const base = testRows(candidates[baseline]), baseR = expR(base);
     const out = {};
     for (const [name, rows] of Object.entries(candidates)) {
@@ -195,7 +198,7 @@
       const ci = Stats.blockBootstrapCI(t.map(r => r.riskFrac > 0 ? r.net / r.riskFrac : 0));
       let beat = 0, pos = 0, withT = 0;
       for (const f of fs) {
-        const a = inWin(rows, f.testFrom, f.testTo), b = inWin(candidates[baseline], f.testFrom, f.testTo);
+        const a = inTest(rows, f.testFrom, f.testTo), b = inTest(candidates[baseline], f.testFrom, f.testTo);
         if (a.length) { withT++; if (sumUsdt(a) > 0) pos++; }
         if (sumUsdt(a) > sumUsdt(b)) beat++;
       }
@@ -212,6 +215,6 @@
     return m;
   }
 
-  const api = { WF, signals, simulate, folds, walkForward, summarize, fundingMap, inWin, expR, DAY, VARIANTS, FILTERS, filterSignals, to4h, signals4h, variantSignals, compare, atrPct };
+  const api = { WF, signals, simulate, folds, walkForward, summarize, fundingMap, inWin, inTest, expR, DAY, VARIANTS, FILTERS, filterSignals, to4h, signals4h, variantSignals, compare, atrPct };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.WalkForward = api;
 })(typeof self !== 'undefined' ? self : this);
