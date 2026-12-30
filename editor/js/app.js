@@ -816,9 +816,15 @@ function openTool(tool, refresh) {
       <button class="primary big" data-a="pick">Alege videourile și montează</button>
       ${media.size ? '<button class="ghost big" data-a="redo">Remontează ce am deja</button>' : ''}
       ${(project.takeGroups || []).length || (project.scenes || []).length ? `<div class="row">${(project.takeGroups || []).length ? `<button class="act" data-a="takes">🎞 Dublele (${project.takeGroups.length})</button>` : ''}${(project.scenes || []).length ? '<button class="act" data-a="scenes">🎬 Scenele</button>' : ''}<button class="act" data-a="subs">📝 Subtitrările</button></div>` : ''}
+      ${lastRun ? '<button class="act" data-a="report" style="width:100%">📋 Trimite raportul montajului (pentru verificare)</button>' : ''}
       <p class="hint">Totul se face pe telefon. Pentru subtitrări descarc o singură dată un model (~80 MB), apoi merge și fără internet.</p>`);
     A.pace = v => { setAutoOpts({ pace: v }); refreshSheet(); };
     A.takes = () => openTool('takes');
+    A.report = async () => {
+      const f = new File([JSON.stringify(lastRun)], 'raport-montaj-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json', { type: 'application/json' });
+      try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Raport montaj' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); toast('Am salvat raportul în Descărcări. Trimite-l în chat.', 6000);
+    };
     A.scenes = () => openTool('scenes');
     A.subs = () => openTool('subs');
     A.style = v => { setAutoOpts({ style: v }); refreshSheet(); };
@@ -1099,7 +1105,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v14 (secundele cuvintelor potrivite pe sunet, ca tăieturile să cadă exact pe greșeli; începuturile abandonate se taie).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v15 (dacă ascultarea pe bucăți nu merge pe telefon, revine la cea veche; spune la final de ce n-a putut asculta).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1173,13 +1179,18 @@ async function runAuto(ids, extra = {}) {
           talk[i].analysis.transcript = tr;
         } catch (e) {
           console.warn(e);
-          toast('Subtitrările n-au mers acum (e nevoie de internet prima dată). Continui fără ele.');
+          asrErr = String(e && e.message || e).slice(0, 120); toast('Subtitrările n-au mers acum (e nevoie de internet prima dată). Continui fără ele.');
           break;
         }
       }
     }
     busy('Fac montajul…', 1);
     const r = direct({ items, music, musicBeats, options: { ...o, preset, takeChoice: project.takeChoice || {} }, timeline: timelineFn });
+    // raportul montajului: ce s-a auzit (cuvânt cu secunda lui), ce s-a tăiat și ce a rămas; se trimite din ✨ Auto
+    lastRun = { app: VERSION_TAG, when: new Date().toISOString(), heardMode: (window.__asrMode || ''), error: asrErr, options: { style: o.style, format: o.format, quality: o.quality, lang: o.lang },
+      media: items.map(it => ({ id: it.media.id, name: it.media.name, dur: it.media.duration, speech: (it.analysis.segments || []).map(x => x.map(v => +v.toFixed(2))),
+        sentences: (it.analysis.transcript || []).map(c => ({ text: c.text, s: +(+c.s).toFixed(2), e: +(+c.e).toFixed(2), w: (c.w || []).map(x => [x.w, +x.s.toFixed(2), +x.e.toFixed(2), x.cut ? 1 : 0]) })) })),
+      clips: r.clips.map(c => [c.mediaId, +c.in.toFixed(2), +c.out.toFixed(2)]), takes: (r.takes || []).map(g => g.items.map(i => [+i.s.toFixed(2), +i.e.toFixed(2), i.text])) };
     if (!o.captions) r.texts = r.texts.filter(t => t.style !== 'caption');
     if (!r.clips.length) { unbusy(); return toast('N-am găsit nimic de montat în fișierele astea'); }
     edit(() => {
@@ -1202,7 +1213,7 @@ async function runAuto(ids, extra = {}) {
     const saved = ids.reduce((a, id) => a + (media.get(id).type === 'video' ? media.get(id).duration : 0), 0) - totalDur();
     const ns = (project.scenes || []).filter(s => ['steps', 'fact', 'concept', 'card', 'photo', 'kw'].includes(s.type)).length;
     const nt = (r.takes || []).length;
-    toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze` : ''}${nt ? `, ${nt} fraze cu duble (am păstrat ultima)` : ''}${r.wordCuts ? `, ${r.wordCuts} bâlbe și cuvinte repetate` : ''}${ns ? `, ${ns} scene pe ecran` : ''}${heard()}` : `Gata montajul pe ritm: ${fmt(totalDur())}`);
+    toast(r.mode === 'talking' ? `Gata montajul: ${fmt(totalDur())}${saved > 1 ? `, am scos ${Math.round(saved)}s de pauze` : ''}${nt ? `, ${nt} fraze cu duble (am păstrat ultima)` : ''}${r.wordCuts ? `, ${r.wordCuts} bâlbe și cuvinte repetate` : ''}${ns ? `, ${ns} scene pe ecran` : ''}${heard()}` : `Gata montajul pe ritm: ${fmt(totalDur())}`, 12000);
     if (o.review && project.texts.some(t => t.style === 'caption')) { openTool('subs'); toast('Verifică subtitrările, apoi apasă „Exportă”'); }
     else if (o.autoExport && !extra.noExport) setTimeout(() => exportVideo(1920), 600);
   } catch (e) {
@@ -1214,8 +1225,11 @@ async function runAuto(ids, extra = {}) {
 
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
+let asrErr = '', lastRun = null;
+const VERSION_TAG = 'v15';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
+  if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }
   if (!tr.length) return '';
   return tr.some(c => c.w && c.w.length) ? '. Am ascultat cuvânt cu cuvânt.' : '. Atenție: telefonul a ascultat doar frază cu frază, așa că bâlbele din mijlocul frazelor nu le pot tăia. Alege „Cea mai bună” la calitatea subtitrărilor sau încearcă din Chrome.';
 }
@@ -1272,7 +1286,7 @@ async function addPhotos(scenes) {
 
 // ================= Mesaje =================
 let toastT = 0;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3800); }
+function toast(msg, ms = 3800) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms); }
 function busy(text, p, cancel) {
   $('#busy').hidden = false;
   if (text) $('#busyText').textContent = text;
