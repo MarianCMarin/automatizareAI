@@ -484,6 +484,7 @@ export function direct({ items, music, musicBeats, options, timeline }) {
     for (const it of talking) {
       const segs = [];
       const wc = wordCuts(it.analysis.transcript);
+      (it.analysis.transcript || []).forEach(c => { if (c.w && c.w.length) { c.w = fixWords(c.w); c.text = applyFixes(c.w.filter(x => !x.cut).map(x => x.w).join(' ')); } });
       nWordCuts += wc.length;
       const groups = findTakes(it.analysis.transcript, it.media.id);
       const rr = takeRanges(it.analysis.transcript, groups, options.takeChoice).concat(wc);
@@ -678,6 +679,29 @@ function applyEN(text) {
     out.push(EN[k] && EN[k] !== k ? keep(t, EN[k]) : t);
   }
   return out.join('');
+}
+// Cuvintele, reparate unul câte unul înainte de montaj (ca și subtitrarea cuvânt cu cuvânt să iasă corect):
+// „-a”, „-ti” se lipesc de cuvântul dinainte; „EI” spus ca „AI” rămâne AI; diacriticele lipsă se pun la loc.
+const RO_W = { 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată' };
+const RO_2 = { 'acela si': 'același', 'aceea si': 'aceeași', 'acelasi': 'același', 'si-a': 'și-a', 'si-au': 'și-au', 'fara-ti': 'fără-ți' };
+export function fixWords(ws) {
+  if (!ws || !ws.length) return ws;
+  const fx = w => { const m = w.match(/^([^\p{L}\p{N}-]*)([\p{L}\p{N}-]+)([^\p{L}\p{N}]*)$/u); if (!m) return w; const lo = m[2].toLowerCase(); let r = lo === 'ei' && m[2] === 'EI' ? 'AI' : RO_W[lo]; if (!r) return w; if (m[2][0] !== m[2][0].toLowerCase() && r !== 'AI') r = r[0].toUpperCase() + r.slice(1); return m[1] + r + m[3]; };
+  const out = [];
+  for (const x of ws) {
+    const prev = out[out.length - 1];
+    // „-a”, „-ti”, „-ul” rostite lipit: se pun pe cuvântul de dinainte
+    if (prev && /^-\p{L}/u.test(x.w) && !/[.!?,]$/.test(prev.w) && !!prev.cut === !!x.cut) { prev.w = prev.w + x.w.replace(/^-ti\b/, '-ți'); prev.e = Math.max(prev.e, x.e); continue; }
+    if (/^-ti\b/.test(x.w)) x.w = x.w.replace(/^-ti\b/, '-ți');
+    out.push(x);
+  }
+  for (let i = 0; i < out.length; i++) {
+    const a = out[i], b = out[i + 1];
+    if (b && !a.cut && !b.cut) { const two = (deacc(norm(a.w)) + ' ' + deacc(norm(b.w))).replace(/[.,!?]/g, ''); if (RO_2[two]) { const tail = (b.w.match(/[.,!?;:]+$/) || [''])[0]; a.w = (a.w[0] !== a.w[0].toLowerCase() ? RO_2[two][0].toUpperCase() + RO_2[two].slice(1) : RO_2[two]) + tail; a.e = b.e; out.splice(i + 1, 1); continue; } }
+    const lone = RO_2[deacc(norm(a.w)).replace(/[.,!?]/g, '')]; if (lone) { const tail = (a.w.match(/[.,!?;:]+$/) || [''])[0]; a.w = (a.w[0] !== a.w[0].toLowerCase() ? lone[0].toUpperCase() + lone.slice(1) : lone) + tail; continue; }
+    a.w = fx(a.w);
+  }
+  return out;
 }
 // greșeli de scriere pe care Whisper le face în română (diacritice puse greșit sau lipsă)
 const RO = { 'gărantează': 'garantează', 'gărantez': 'garantez', 'gărantat': 'garantat', 'gărantie': 'garanție', 'continut': 'conținut', 'continutul': 'conținutul', 'continutului': 'conținutului', 'servici': 'servicii' };
