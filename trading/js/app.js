@@ -264,15 +264,16 @@ function sessions(now = new Date()) {
 }
 // Următoarea verificare de semnal = închiderea lumânării în curs.
 const nextCheck = tid => { const m = market[tid][sigSym]; return m ? m.lastClosed.time + 2 * TRACKS[tid].ms : null; };
+// Toate numărătorile de pe pagină (Azi și Semnale pot exista în același timp).
 function tickCountdown() {
-  const el = document.getElementById('cd');
-  if (!el) return;
-  const left = Math.max(0, +el.dataset.at - Date.now());
-  const s = Math.floor(left / 1000);
-  el.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-  const bar = document.getElementById('cdbar');
-  if (bar) bar.style.width = (100 - left / (+el.dataset.ms || TRACKS[sigTid].ms) * 100).toFixed(1) + '%';
-  if (left === 0 && !busy && Date.now() - (lastUpdate || 0) > 15000) refresh();
+  document.querySelectorAll('.cdnum').forEach(el => {
+    const left = Math.max(0, +el.dataset.at - Date.now());
+    const s = Math.floor(left / 1000);
+    el.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    const bar = el.closest('.btn').querySelector('.cdbar');
+    if (bar) bar.style.width = (100 - left / (+el.dataset.ms || TRACKS[sigTid].ms) * 100).toFixed(1) + '%';
+    if (left === 0 && !busy && Date.now() - (lastUpdate || 0) > 15000) refresh();
+  });
 }
 setInterval(tickCountdown, 1000);
 
@@ -352,7 +353,7 @@ function renderSemnale() {
       <span><b>${NAMES[sigSym]}</b> <small class="muted">${sigSym}/USDT</small></span>
       <span><b style="font-size:20px">${fmt(m.price)}</b> <small class="${cls(x.change24)}">${pct(x.change24)} 24h</small></span></div>
     ${hero(sigTid, sigSym)}
-    <button class="btn cd" data-act="refresh"><i id="cdbar"></i><span>Următorul semnal în <b id="cd" data-at="${at}">--:--</b></span></button>
+    <button class="btn cd" data-act="refresh"><i class="cdbar"></i><span>Următorul semnal în <b class="cdnum" data-at="${at}">--:--</b></span></button>
     <div class="sessline">Sesiune acum: <b>${sessions()}</b> · verific la închiderea fiecărei lumânări de ${T.label}</div>
     <h3>Citiri · cotații reale <small>${x.agree} din 8 ${x.lean > 0 ? 'în sus' : x.lean < 0 ? 'în jos' : ''}</small></h3>
     <div class="tiles">${tiles}</div>
@@ -436,7 +437,7 @@ function renderCompass() {
        ${st.avg < 0 || st.hit < 0.55 ? '<br><b>Deocamdată nu bate comisioanele: nu pune bani pe ea.</b>' : st.n < 100 ? '<br>Arată bine, dar sunt prea puține semnale ca să fie sigur.' : ''}`;
   return `<div class="card compass">
     <h3>Încotro în următoarele 15 min</h3>
-    <button class="btn cd"><i id="cdbar"></i><span>Următoarea citire în <b id="cd" data-at="${next}" data-ms="${15 * 60000}">--:--</b></span></button>
+    <button class="btn cd"><i class="cdbar"></i><span>Următoarea citire în <b class="cdnum" data-at="${next}" data-ms="${15 * 60000}">--:--</b></span></button>
     ${list.map(row).join('')}
     <p class="note">Cele 6 buline: pe 15m prețul față de EMA20, EMA20 față de EMA50, RSI peste 50, MACD; pe 1h prețul față de EMA50 și EMA20 față de EMA50. Verde = în sus, roșu = în jos. SUS sau JOS apare doar când cel puțin 5 din 6 sunt de acord.</p>
     <p class="note">${verdict}</p>
@@ -765,7 +766,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-const APP_VERSION = '8';
+const APP_VERSION = '9';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
