@@ -237,6 +237,8 @@ export function wordCuts(tr) {
       if (n === 1 && acro(ws[i].w) !== acro(ws[i + 1].w)) continue; // „departament AI, ai putea”: AI și „ai” nu sunt o repetiție
       // după o greșeală te oprești să te gândești: reluarea poate veni și după 3-4 secunde
       if (ws[i + n].s - ws[i + n - 1].e > 4) continue;
+      // o frază încheiată („…e important. Important e să…”) nu e o încercare greșită
+      if (n < 4 && /[.!?]$/.test(ws[i + n - 1].w)) continue;
       cut(i, i + n); done = true;
     }
     if (done) continue;
@@ -256,6 +258,7 @@ export function wordCuts(tr) {
       if (sid[i] !== sid[j] && (i === 0 || sid[i - 1] !== sid[i]) && sid[j - 1] === sid[i] && sid[j] !== sid[i]) continue;
       if (L <= 2 && k.slice(i, j).every(w => REPEAT_OK.has(w))) continue;
       if (ws[j].s - ws[j - 1].e > 4) continue;
+      if (L < 4 && /[.!?]$/.test(ws[j - 1].w)) continue;
       cut(i, j); done = true;
     }
     if (done) continue;
