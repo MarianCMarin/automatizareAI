@@ -824,6 +824,7 @@ function openTool(tool, refresh) {
       <div class="lbl">Stilul (regulile stabilite)</div>${chips('style', [['dirijor', 'Dirijor (rețeta de bază)'], ['reset', 'RESET · Raluca'], ['liber', 'Liber']], o.style)}
       ${PRESETS[o.style] ? `<p class="hint">${o.style === 'reset' ? 'Calm, editorial: tăietură la 4-6 s, punch-in ușor, subtitrare pe mijloc (Champagne + cuvânt-cheie pe Burgundy), cârlig sus în primele 3 s, pașii 1-2-3 pe ecran plin când îi spune, cifrele pe ecran împărțit, obiectul numit pe ecran plin, capitole pe monolog, final Burgundy cu o singură acțiune, muzică la 0,35.' : 'Rețeta de bază: tai pauzele și leg frazele fără gol; la duble păstrez ultima (o poți alege pe alta); apropieri alternate de cameră la fiecare tăietură; subtitrare cuvânt cu cuvânt, cu cuvântul rostit în coral și cuvântul-cheie pe petrol; cârlig sus în primele 3 s; pașii 1-2-3 pe ecran când îi spui; cifrele pe ecran împărțit; lucrul numit pe ecran plin; cuvântul uriaș când nu s-a întâmplat nimic de 4-5 s; final cu o singură acțiune.'}</p>
       <div class="lbl">Cum arată ecranul</div>${chips('format', Object.entries(FORMATS), o.format)}
+      <div class="lbl">Viteza vorbirii</div>${chips('speed', [[1, '1×'], [1.1, '1,1×'], [1.25, '1,25×'], [1.5, '1,5×']], o.speed)}
       <p class="hint">${{ dirijor: 'Regia VSL-urilor Dirijor: la 2-3 secunde altă lume, legată de ce spui (montajul, telefonul clientului, oferta, AI-ul cu serviciile, cântarul, plățile, linkul, departamentul, ceasul). Cadrul se schimbă de fiecare dată: ecran plin, lumea cu tine într-o bulă rotundă, tu întreg cu cuvintele mari deasupra capului, prim-plan. Între lumi trece banda coral.', harta: 'Sus se construiește harta a ceea ce spui: tu, clientul, celălalt, ofertele cu serviciile lor, AI, plățile, timpul și linkul. Fiecare piesă apare exact când o rostești, în coral cât e nouă, și rămâne pe tablă. Jos ești tu, cu peretele real. La comparații harta ia tot ecranul. Dacă videoul nu are personaje de business, se folosește regia Film.', film: 'Regia montajelor tale de pe laptop: ecranul trece la 2-3 secunde prin trei stări, niciodată aceeași de două ori la rând. Ești tu pe tot ecranul, cu o apropiere lentă; de sus coboară cartonașul ideii, cu o linie coral și cuvântul mare; sau ieși din cadru în jos și ecranul e al ideii, pe fundal petrol. La început, titlul cu ultimul cuvânt într-un bloc.', clasic: 'Tu pe tot ecranul; imaginile și cartonașele apar peste tine sau sus, pe rând.', studio: 'Sus, pe fundal închis: titlul fix și ilustrația ideii pe care o spui (cartonaș, fotografie, cifră, pași); când nu e nicio idee, o casetă în care se scrie fraza ta. Jos ești tu. Între ele, cuvântul pe care îl rostești.', panou: 'Fundal deschis cu grilă. Sus, fraza ta apare cuvânt cu cuvânt, cu cuvântul rostit în chenar. La mijloc, un panou alb pentru fiecare idee: numărul ideii, numele mare, bifele ideilor trecute și ilustrația sau fraza scrisă în timp ce o spui. Jos ești tu, în cadru, cu eticheta „IDEEA 2”.', lista: 'Fundal deschis cu titlul sus; tu într-un cadru rotunjit în dreapta; în stânga ideile numerotate 01, 02, 03 care se aprind pe rând; cuvântul rostit pe video; îndemnul jos, într-o capsulă.' }[o.format || 'clasic']}</p>
       <div class="lbl">Îndemnul de final</div><input type="text" data-i="cta" value="${esc(o.cta || '')}" placeholder="${esc(PRESETS[o.style].cta)}">` : `<div class="lbl">Ritm</div>${chips('pace', [['calm', 'Calm'], ['normal', 'Normal'], ['rapid', 'Rapid']], o.pace)}`}
       <label class="toggle">Subtitrări automate (AI) <input type="checkbox" data-i="captions" ${o.captions ? 'checked' : ''}></label>
@@ -850,6 +851,7 @@ function openTool(tool, refresh) {
     A.scenes = () => openTool('scenes');
     A.subs = () => openTool('subs');
     A.style = v => { setAutoOpts({ style: v }); refreshSheet(); };
+    A.speed = v => { setAutoOpts({ speed: +v }); refreshSheet(); toast('Apasă „Remontează ce am deja” ca să se aplice', 3000); };
     A.format = v => { setAutoOpts({ format: v }); if ((project.scenes || []).length) { project.format = v; save(); draw(cur); } refreshSheet(); };
     A['in:cta'] = v => setAutoOpts({ cta: v });
     A.lang = v => { setAutoOpts({ lang: v }); refreshSheet(); };
@@ -1127,7 +1129,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v27 (fiecare bucată pornește exact când începi să vorbești; tăieturile cad în liniște, nu în mijlocul cuvântului).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v28 (tot videoul la viteza 1,25; fără pauza de dinaintea frazei reluate).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1152,7 +1154,7 @@ function openTool(tool, refresh) {
 }
 
 // ================= Auto =================
-const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'dirijor' };
+const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'dirijor', speed: 1.25 };
 function autoOpts() { try { const st = JSON.parse(localStorage.getItem('autoOpts') || '{}'); if (!st.q2) { st.q2 = 1; st.quality = 'best'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q3) { st.q3 = 1; if (!st.format || st.format === 'film') st.format = 'harta'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q4) { st.q4 = 1; if (!st.format || st.format === 'harta' || st.format === 'studio') st.format = 'dirijor'; localStorage.setItem('autoOpts', JSON.stringify(st)); } return { ...AUTO_DEF, ...st }; } catch (e) { return { ...AUTO_DEF }; } }
 function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
 
@@ -1248,7 +1250,7 @@ async function runAuto(ids, extra = {}) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v27';
+const VERSION_TAG = 'v28';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }

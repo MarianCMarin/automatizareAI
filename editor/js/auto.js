@@ -517,7 +517,9 @@ export function direct({ items, music, musicBeats, options, timeline }) {
       for (const g of wide) { const l = merged[merged.length - 1]; if (l && g[0] <= l[1] + 0.02) l[1] = Math.max(l[1], g[1]); else merged.push([...g]); }
       const spoken = subtract(merged, rr);
       // fiecare bucată pornește exact când începe vocea, nu cu liniștea sau respirația dinainte
-      const tight = vo ? spoken.map(([s, e]) => [vo.onset(s, e), e]) : spoken;
+      // dacă bucata începe cu coada unui cuvânt tăiat (de ex. finalul dublei de dinainte), pornește de la primul cuvânt păstrat
+      const firstAt = (s, e) => { const w = keptW.find(x => x.e > s + 0.05 && x.s < e); return w && w.s - 0.06 > s ? w.s - 0.06 : s; };
+      const tight = spoken.map(([s, e]) => { s = firstAt(s, e); return [vo ? vo.onset(s, e) : s, e]; });
       for (const [s, e] of trimEdges(tight, it.analysis.transcript)) {
         // planurile lungi se rup în două-trei cadre cu încadrare diferită
         const n = Math.max(1, Math.round((e - s) / maxShot));
@@ -529,11 +531,11 @@ export function direct({ items, music, musicBeats, options, timeline }) {
         if (P) {
           const [z0, z1] = P.zooms[zi % 2];
           const pc = clips[clips.length - 1], jump = !!(pc && pc.mediaId === it.media.id && Math.abs(pc.out - s) > 0.05);
-          clips.push({ id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1, zoom: z0, zoomTo: z1, fit: 'fill', transition: jump ? 'punch' : 'none', panY: close ? 0.04 : 0 });
+          clips.push({ id: uid(), mediaId: it.media.id, in: s, out: e, speed: options.speed || 1, volume: 1, zoom: z0, zoomTo: z1, fit: 'fill', transition: jump ? 'punch' : 'none', panY: close ? 0.04 : 0 });
         } else {
           const push = (e - s) > 2.5 && zi % 3 === 0;
           clips.push({
-            id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1,
+            id: uid(), mediaId: it.media.id, in: s, out: e, speed: options.speed || 1, volume: 1,
             zoom: close ? 1.18 : 1.0, zoomTo: push ? (close ? 1.24 : 1.07) : null,
             fit: 'fill', transition: 'none', panY: close ? 0.06 : 0,
           });
