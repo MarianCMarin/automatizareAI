@@ -323,8 +323,15 @@ export function wordCuts(tr) {
     if (b.s - a.e > 0.4) cuts.push([a.e + 0.16, b.s - 0.1]);
   }
   // un cuvânt scurt întins pe mai mult de 1,2 s ascunde de obicei o bâlbă lipită de el: păstrez doar finalul lui
-  for (const x of kept) {
-    const exp = 0.12 + 0.075 * key(x.w).join('').length;
+  for (let i = 0; i < kept.length; i++) {
+    const x = kept[i], p = kept[i - 1], n = key(x.w).join('').length;
+    const exp = 0.12 + 0.075 * n;
+    // „Ai un… ai un diagnostic”: Whisper scrie o dată „Ai un”, dar „un” ține cât amândouă încercările.
+    // Două cuvinte scurte lipite, al doilea întins: tai prima jumătate (prima încercare), rămâne a doua întreagă.
+    if (p && n <= 3 && key(p.w).join('').length <= 3 && x.s - p.e < 0.12 && x.e - x.s > Math.max(0.6, exp * 2.2) && x.e - x.s < 1.8) {
+      cuts.push([p.s - 0.02, p.s + (x.e - p.s) / 2 - 0.03]);
+      continue;
+    }
     if (x.e - x.s > Math.max(1.2, exp * 2.5)) cuts.push([x.s - 0.02, x.e - exp - 0.08]);
   }
   // frazele rămân cu textul curat
@@ -513,7 +520,8 @@ export function direct({ items, music, musicBeats, options, timeline }) {
         const close = zi % 2 === 1;
         if (P) {
           const [z0, z1] = P.zooms[zi % 2];
-          clips.push({ id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1, zoom: z0, zoomTo: z1, fit: 'fill', transition: 'none', panY: close ? 0.04 : 0 });
+          const pc = clips[clips.length - 1], jump = !!(pc && pc.mediaId === it.media.id && Math.abs(pc.out - s) > 0.05);
+          clips.push({ id: uid(), mediaId: it.media.id, in: s, out: e, speed: 1, volume: 1, zoom: z0, zoomTo: z1, fit: 'fill', transition: jump ? 'punch' : 'none', panY: close ? 0.04 : 0 });
         } else {
           const push = (e - s) > 2.5 && zi % 3 === 0;
           clips.push({
@@ -682,7 +690,7 @@ function applyEN(text) {
 }
 // Cuvintele, reparate unul câte unul înainte de montaj (ca și subtitrarea cuvânt cu cuvânt să iasă corect):
 // „-a”, „-ti” se lipesc de cuvântul dinainte; „EI” spus ca „AI” rămâne AI; diacriticele lipsă se pun la loc.
-const RO_W = { 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată' };
+const RO_W = { 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'făl': 'fă-l', 'fal': 'fă-l', 'veșce': 'vezi ce', 'vesce': 'vezi ce', 'vezce': 'vezi ce', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată' };
 const RO_2 = { 'acela si': 'același', 'aceea si': 'aceeași', 'acelasi': 'același', 'si-a': 'și-a', 'si-au': 'și-au', 'fara-ti': 'fără-ți' };
 export function fixWords(ws) {
   if (!ws || !ws.length) return ws;
