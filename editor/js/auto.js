@@ -253,6 +253,10 @@ export function wordCuts(tr) {
   ws.forEach(x => { x.cut = false; });
   const k = ws.map(x => key(x.w).join(' '));
   const cuts = [];
+  // litere fără spații și cu formele scurte la fel („îți” = „-ți”), ca o reluare să se recunoască oricum ar fi scrisă
+  const CL = { iti: 'ti', imi: 'mi', isi: 'si', il: 'l', ii: 'i', ne: 'ne' };
+  const cs = (a, b) => ws.slice(a, b).map(x => key(x.w).map(q => CL[q] || q).join('')).join('');
+  const lev = (a, b) => { const d = Array.from({ length: b.length + 1 }, (_, q) => q); for (let p = 1; p <= a.length; p++) { let pr = d[0]; d[0] = p; for (let q = 1; q <= b.length; q++) { const t = d[q]; d[q] = Math.min(d[q] + 1, d[q - 1] + 1, pr + (a[p - 1] === b[q - 1] ? 0 : 1)); pr = t; } } return d[b.length]; };
   const cut = (i, j) => { // scoate cuvintele i..j-1, până la începutul cuvântului j
     for (let q = i; q < j; q++) ws[q].cut = true;
     const end = j < ws.length ? ws[j].s - 0.03 : ws[j - 1].e;
@@ -306,6 +310,25 @@ export function wordCuts(tr) {
       if (ws[j].s - ws[j - 1].e > 4) continue;
       if (L < 4 && /[.!?]$/.test(ws[j - 1].w)) continue;
       cut(i, j); done = true;
+    }
+    if (done) continue;
+    // reluare scrisă puțin altfel („care să îți… care să-ți”, „fără s… fără să cobori”): se compară literele, nu cuvintele
+    for (let L = Math.min(6, ws.length - i - 1); L >= 1 && !done; L--) {
+      const A = cs(i, i + L); if (A.length < 5) continue;
+      const j = i + L;
+      if (ws[j] && ws[j].s - ws[j - 1].e > 4) continue;
+      if (L < 4 && /[.!?]$/.test(ws[j - 1].w)) continue;
+      // o frază întreagă spusă din nou e o dublă: o lasă pe seama dublelor
+      if (j < ws.length && sid[j] !== sid[i] && sid[j - 1] === sid[i] && (i === 0 || sid[i - 1] !== sid[i])) continue;
+      for (let M = Math.max(1, L - 1); M <= L + 2 && j + M <= ws.length && !done; M++) {
+        const Bs = cs(j, j + M);
+        if (Bs.length < A.length - 1) continue;
+        const B = Bs.slice(0, A.length + 1);
+        if (A === Bs.slice(0, A.length) || (A.length >= 7 && lev(A, Bs.slice(0, A.length)) <= 1) || (A.length >= 7 && lev(A, B) <= 1)) {
+          if (k.slice(i, j).every(w => REPEAT_OK.has(w))) break;
+          cut(i, j); done = true;
+        }
+      }
     }
     if (done) continue;
     const nx = k[i + 1];
@@ -700,8 +723,8 @@ function applyEN(text) {
 }
 // Cuvintele, reparate unul câte unul înainte de montaj (ca și subtitrarea cuvânt cu cuvânt să iasă corect):
 // „-a”, „-ti” se lipesc de cuvântul dinainte; „EI” spus ca „AI” rămâne AI; diacriticele lipsă se pun la loc.
-const RO_W = { 'edită': 'edita', 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'făl': 'fă-l', 'fal': 'fă-l', 'veșce': 'vezi ce', 'vesce': 'vezi ce', 'vezce': 'vezi ce', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată' };
-const RO_2 = { 'complete diferite': 'complet diferite', 'complete diferit': 'complet diferit', 'primeste oferta': 'primește o ofertă', 'acela si': 'același', 'aceea si': 'aceeași', 'acelasi': 'același', 'si-a': 'și-a', 'si-au': 'și-au', 'fara-ti': 'fără-ți' };
+const RO_W = { 'edită': 'edita', 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'făl': 'fă-l', 'fal': 'fă-l', 'veșce': 'vezi ce', 'vesce': 'vezi ce', 'vezce': 'vezi ce', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată', 'fătestul': 'fă testul', 'fatestul': 'fă testul', 'fătestu': 'fă testul', 'subtrări': 'subtitrări', 'subtrari': 'subtitrări', 'subtrare': 'subtitrare', 'intervia': 'intervii', 'renuz': 'renunț', 'renunti': 'renunți', 'piezi': 'pierzi', 'piarzi': 'pierzi' };
+const RO_2 = { 'complete diferite': 'complet diferite', 'complete diferit': 'complet diferit', 'primeste oferta': 'primește o ofertă', 'acela si': 'același', 'aceea si': 'aceeași', 'acelasi': 'același', 'si-a': 'și-a', 'si-au': 'și-au', 'fara-ti': 'fără-ți', 'gat testul': 'fă testul', 'fa testul': 'fă testul' };
 // Whisper aude uneori persoana I („ca să ofer”) unde vorbești cu omul din fața camerei („ca să oferi”):
 // când fraza e la persoana a II-a (ai, îți, tău, poți…), verbul de după „să” trece și el la a II-a
 const P1_P2 = { 'ofer': 'oferi', 'triplesc': 'triplezi', 'dublez': 'dublezi', 'castig': 'câștigi', 'câștig': 'câștigi', 'fac': 'faci', 'construiesc': 'construiești', 'vand': 'vinzi', 'vând': 'vinzi', 'gasesc': 'găsești', 'găsesc': 'găsești' };
