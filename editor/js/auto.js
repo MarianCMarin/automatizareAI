@@ -145,7 +145,13 @@ export async function transcribe(audio, lang, onStatus, quality = 'fast') {
   try {
     return await transcribeWith(base + '_timestamped', 'word', audio, lang, onStatus);
   } catch (e) {
-    console.warn('ascultare cuvânt cu cuvânt indisponibilă', e);
+    console.warn('ascultare pe bucăți indisponibilă', e); transcribe.lastError = String(e && e.message || e);
+  }
+  try {
+    // varianta de dinainte (o singură ascultare, bucăți lipite de model), dacă cea pe bucăți nu merge pe telefon
+    return await transcribeWith(base + '_timestamped', 'wordOne', audio, lang, onStatus);
+  } catch (e) {
+    console.warn('ascultare cuvânt cu cuvânt indisponibilă', e); transcribe.lastError = String(e && e.message || e);
     asrPipe = null; asrModel = '';
     return await transcribeWith(base, 'phrase', audio, lang, onStatus);
   }
@@ -173,6 +179,16 @@ async function transcribeWith(model, mode, audio, lang, onStatus) {
   onStatus && onStatus('Ascult ce se spune și scriu subtitrările…');
   const pcm = await to16k(audio);
   const language = lang === 'en' ? 'english' : 'romanian';
+  if (mode === 'wordOne') {
+    const out = await asrPipe(pcm, { language, task: 'transcribe', chunk_length_s: 30, stride_length_s: 5, return_timestamps: 'word' });
+    const ws = (out.chunks || []).map(c => ({ w: (c.text || '').trim(), s: c.timestamp[0], e: c.timestamp[1] ?? c.timestamp[0] + 0.3 }))
+      .filter(x => x.w && !/^\[.*\]$/.test(x.w) && x.s != null);
+    try { refineWords(ws, pcm, 16000); } catch (e) {}
+    const clean = dropHalu(ws);
+    if (!clean.length) throw new Error('fără cuvinte');
+    transcribe.mode = 'wordOne'; window.__asrMode = 'wordOne';
+    return wordsToSentences(clean);
+  }
   if (mode === 'word') {
     // Cuvânt cu cuvânt: secundele cuvintelor ies greșite când modelul își lipește singur bucățile de 30 s.
     // Așa că împart eu sunetul în bucăți de cel mult 25 s, tăiate în liniște, și adun secundele corect.
@@ -189,8 +205,9 @@ async function transcribeWith(model, mode, audio, lang, onStatus) {
         ws.push({ w, s: off + c.timestamp[0], e: off + (c.timestamp[1] ?? c.timestamp[0] + 0.3) });
       }
     }
-    refineWords(ws, pcm, 16000);
+    try { refineWords(ws, pcm, 16000); } catch (e) { console.warn(e); }
     const clean = dropHalu(ws);
+    transcribe.mode = 'word'; window.__asrMode = 'word';
     if (!clean.length) throw new Error('fără cuvinte');
     return wordsToSentences(clean);
   }
