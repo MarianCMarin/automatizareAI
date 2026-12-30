@@ -141,7 +141,9 @@
           target: s.targetDist != null ? entry + dir * s.targetDist : null, bars: 0 };
       }
     }
-    return { trades, openAtEnd: pos ? 1 : 0 };
+    const open = pos && { sym, side: pos.dir > 0 ? 'LONG' : 'SHORT', openedAt: pos.openedAt, entryTrigger: pos.entryTrigger, entry: pos.entry,
+      stop: pos.stop, target: pos.target, bars: pos.bars, riskFrac: pos.stopDist / pos.entry * L };
+    return { trades, openAtEnd: pos ? 1 : 0, open };
   }
 
   // Lista strategiilor testate, pe intervale separate (4h și 1 zi nu se amestecă).

@@ -2,6 +2,7 @@
   --bg:#070b14; --card:#0e1422; --card2:#121a2b; --line:#1f2a40; --txt:#e8eefc; --mut:#7d8aa6;
   --up:#2ee59d; --down:#ff4d5e; --wait:#8d97ad; --acc:#2ee59d; --gold:#f5b83d;
 }
+[hidden] { display:none !important; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html,body { margin:0; background:radial-gradient(120% 60% at 50% 0%, #0d1730 0%, var(--bg) 60%) fixed; color:var(--txt); font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
 #top { position:sticky; top:0; z-index:4; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:calc(env(safe-area-inset-top) + 10px) 16px 10px; background:rgba(7,11,20,.88); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
