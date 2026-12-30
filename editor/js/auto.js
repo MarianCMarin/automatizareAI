@@ -140,7 +140,57 @@ async function to16k(audio) {
 let asrPipe = null, asrModel = '';
 // Întâi încerc ascultarea cuvânt cu cuvânt (fiecare cuvânt cu secunda lui exactă), ca să pot tăia
 // bâlbele și cuvintele repetate din mijlocul frazei. Dacă telefonul nu poate, ascult frază cu frază.
+// Ascultare în cloud, gratuită: Groq rulează Whisper mare (large-v3), care aude româna mult mai bine decât modelul de pe telefon.
+// Cheia (gratuită, de pe console.groq.com) stă doar pe telefon. Fără cheie sau fără internet, ascultarea rămâne pe telefon.
+function wav16(pcm) {
+  const b = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(b), W = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  W(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); W(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); W(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return new Blob([b], { type: 'audio/wav' });
+}
+export async function transcribeCloud(audio, lang, key, onStatus) {
+  onStatus && onStatus('Ascult ce se spune (Whisper mare, în cloud)…');
+  const pcm = await to16k(audio);
+  const parts = pcm.length / 16000 > 600 ? splitQuiet(pcm, 16000, 300) : [[0, pcm.length]];
+  const ws = [];
+  for (const [a, b] of parts) {
+    const fd = new FormData();
+    fd.append('file', wav16(pcm.subarray(a, b)), 'voce.wav');
+    fd.append('model', 'whisper-large-v3');
+    fd.append('language', lang === 'en' ? 'en' : 'ro');
+    fd.append('response_format', 'verbose_json');
+    fd.append('timestamp_granularities[]', 'word');
+    fd.append('timestamp_granularities[]', 'segment');
+    fd.append('temperature', '0');
+    const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
+    if (!r.ok) throw new Error('cloud ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    const j = await r.json(), off = a / 16000;
+    const part = (j.words || []).map(x => ({ w: (x.word || '').trim(), s: x.start + off, e: x.end + off })).filter(x => x.w);
+    // punctuația și literele mari vin din fraze: le pun pe cuvintele din aceeași frază
+    for (const g of j.segments || []) {
+      const inG = part.filter(x => x.s >= g.start + off - 0.05 && x.s < g.end + off - 0.01);
+      const toks = (g.text || '').trim().split(/\s+/).filter(Boolean);
+      if (!inG.length || !toks.length) continue;
+      if (toks.length === inG.length) inG.forEach((x, q) => { x.w = toks[q]; });
+      else { const p = (toks[toks.length - 1].match(/[.,!?…]+$/) || [''])[0]; if (p && !/[.,!?…]$/.test(inG[inG.length - 1].w)) inG[inG.length - 1].w += p; }
+    }
+    ws.push(...part);
+  }
+  // Groq dă cuvintele fără punctuație: o iau din fraze, ca subtitrările și frazele să se împartă corect
+  try { refineWords(ws, pcm, 16000); } catch (e) {}
+  const clean = dropHalu(ws);
+  if (!clean.length) throw new Error('fără cuvinte');
+  transcribe.mode = 'cloud'; window.__asrMode = 'cloud';
+  return wordsToSentences(clean);
+}
+
 export async function transcribe(audio, lang, onStatus, quality = 'fast') {
+  let key = ''; try { key = (localStorage.getItem('groqKey') || '').trim(); } catch (e) {}
+  if (key) {
+    try { return await transcribeCloud(audio, lang, key, onStatus); }
+    catch (e) { transcribe.lastError = String(e && e.message || e); console.warn('ascultare în cloud nereușită', e); onStatus && onStatus('Cloud indisponibil, ascult pe telefon…'); }
+  }
   // Încercările, pe rând: modelul ales cuvânt cu cuvânt (pe bucăți, apoi dintr-o bucată), apoi modelul mic
   // (descărcare de ~80 MB, merge și pe internet slab), apoi frază cu frază. O descărcare căzută se reia o dată.
   const big = quality === 'best' ? 'onnx-community/whisper-small' : 'onnx-community/whisper-base';
