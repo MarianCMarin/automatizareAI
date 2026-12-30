@@ -181,6 +181,32 @@ export function padPauses(src, sr = 16000, minQs = 0.12) {
   return { pcm: out, map, pieces: tab.length };
 }
 
+// ElevenLabs Scribe: scrie exact ce se spune (reluări, începuturi greșite), cu secunda fiecărui cuvânt
+export async function transcribeScribe(audio, lang, key, onStatus) {
+  onStatus && onStatus('Ascult ce se spune (ElevenLabs Scribe)…');
+  const raw = await to16k(audio);
+  const send = async model => {
+    const fd = new FormData();
+    fd.append('file', wav16(raw), 'voce.wav');
+    fd.append('model_id', model);
+    fd.append('language_code', lang === 'en' ? 'en' : 'ro');
+    fd.append('timestamps_granularity', 'word');
+    fd.append('tag_audio_events', 'false');
+    fd.append('diarize', 'false');
+    return fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': key }, body: fd });
+  };
+  let r = await send('scribe_v2');
+  if (r.status === 400 || r.status === 422) r = await send('scribe_v1');
+  if (!r.ok) throw new Error('scribe ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  const j = await r.json();
+  const ws = (j.words || []).filter(x => (x.type || 'word') === 'word').map(x => ({ w: String(x.text || '').trim(), s: +x.start, e: +x.end })).filter(x => x.w && isFinite(x.s) && isFinite(x.e));
+  if (!ws.length) throw new Error('fără cuvinte');
+  ws.forEach(x => { if (x.e <= x.s) x.e = x.s + 0.05; });
+  try { refineWords(ws, raw, 16000); } catch (e) {}
+  transcribe.mode = 'scribe'; window.__asrMode = 'scribe';
+  return wordsToSentences(ws);
+}
+
 const GROQ = 'https://api.groq.com/openai/v1/audio/transcriptions';
 // trimite o bucată de sunet (16 kHz) și întoarce cuvintele cu punctuație, în secundele bucății trimise
 async function groqWords(pcm, lang, key, onStatus) {
@@ -257,7 +283,12 @@ export async function transcribeCloud(audio, lang, key, onStatus) {
 }
 
 export async function transcribe(audio, lang, onStatus, quality = 'fast') {
-  let key = ''; try { key = (localStorage.getItem('groqKey') || '').trim(); } catch (e) {}
+  let key = '', ek = ''; try { key = (localStorage.getItem('groqKey') || '').trim(); ek = (localStorage.getItem('elevenKey') || '').trim(); } catch (e) {}
+  transcribe.lastError = ''; window.__asrErr = '';
+  if (ek) {
+    try { return await transcribeScribe(audio, lang, ek, onStatus); }
+    catch (e) { transcribe.lastError = window.__asrErr = String(e && e.message || e).slice(0, 160); console.warn('ElevenLabs nereușit', e); onStatus && onStatus('ElevenLabs indisponibil, ascult altfel…'); }
+  }
   // Cu cheie: modelul mare din cloud, cu fiecare bucată de vorbă despărțită de liniște (vezi padPauses),
   // ca să scrie și reluările. Pe telefon doar dacă cloud-ul nu merge (modelul de acolo sare cuvinte și durează minute).
   if (key) {
