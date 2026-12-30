@@ -239,7 +239,8 @@ export async function transcribeCloud(audio, lang, key, onStatus) {
     if (l && a <= l[1]) l[1] = Math.max(l[1], b); else win.push([a, b]);
   });
   let fixed = 0;
-  for (const [a, b] of win) {
+  // oprit: pe filmări reale a stricat mai mult decât a reparat
+  if (false) for (const [a, b] of win) {
     try {
       onStatus && onStatus('Reascult locurile cu reluări (' + (fixed + 1) + '/' + win.length + ')…');
       const sl = padPauses(raw.subarray(Math.round(a * 16000), Math.round(b * 16000)), 16000, 0.06);
