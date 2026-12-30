@@ -284,7 +284,7 @@ function render() {
   document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== tab);
   $('#status').innerHTML = lastError
     ? `<span class="down">Fără date</span><br>${esc(lastError).slice(0, 40)}`
-    : lastUpdate ? `<span class="live">Live</span> · ${esc(source)}<br>${new Date(lastUpdate).toLocaleTimeString('ro-RO')}` : 'Se încarcă…';
+    : lastUpdate ? `<span class="live">Live</span> · ${esc(source)}<br>${new Date(lastUpdate).toLocaleTimeString('ro-RO')} · v${APP_VERSION}` : 'Se încarcă…';
   if (tab === 'azi') renderAzi();
   if (tab === 'semnale') renderSemnale();
   if (tab === 'auto') renderAuto();
@@ -812,7 +812,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-const APP_VERSION = '10';
+var APP_VERSION = '11';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
