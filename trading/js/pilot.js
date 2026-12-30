@@ -180,9 +180,12 @@
 
   // Deschide poziția: semnal pe lumânarea închisă `sig`, intrare la deschiderea lumânării `next`.
   // Întoarce null dacă setup-ul e invalidat (prețul de intrare e deja dincolo de stop).
-  function openReal(sym, side, sig, next, leverage, margin, c) {
+  // `cfg` (opțional, doar pentru testele de variante din Etapa 4): { stopBuffer, partialR, trailR }.
+  // Fără cfg, regulile sunt exact cele de bază (v5).
+  function openReal(sym, side, sig, next, leverage, margin, c, cfg) {
     const dir = side === 'LONG' ? 1 : -1;
-    const stop = side === 'LONG' ? sig.low * (1 - P.STOP_BUFFER) : sig.high * (1 + P.STOP_BUFFER);
+    const buf = cfg && cfg.stopBuffer != null ? cfg.stopBuffer : P.STOP_BUFFER;
+    const stop = side === 'LONG' ? sig.low * (1 - buf) : sig.high * (1 + buf);
     const entryTrigger = next.open, entry = buyFill(dir, entryTrigger, c.slip);
     if (!(dir * (entry - stop) > 0)) return null;
     const risk = Math.abs(entry - stop);
@@ -190,10 +193,12 @@
       model: 'real', sym, side, leverage, margin, rules: P.RULES_VERSION, costs: c,
       signalAt: sig.time, signalPrice: sig.close, openedAt: next.time, entryTrigger, entry, stop, risk, initialStop: stop,
       partialTaken: false, legs: [], funding: 0, fundingN: 0, fundingEst: 0, fundT: next.time,
-      highestClose: entry, lowestClose: entry, checkedFrom: next.time,
+      highestClose: entry, lowestClose: entry, checkedFrom: next.time, ...(cfg ? { cfg } : {}),
     };
   }
-  function partialPrice(pos) { return pos.entry + (pos.side === 'LONG' ? 1 : -1) * P.PARTIAL_R * pos.risk; }
+  const partialR = pos => pos.cfg && pos.cfg.partialR != null ? pos.cfg.partialR : P.PARTIAL_R;
+  const trailR = pos => pos.cfg && pos.cfg.trailR != null ? pos.cfg.trailR : P.TRAIL_R_MULTIPLE;
+  function partialPrice(pos) { return pos.entry + (pos.side === 'LONG' ? 1 : -1) * partialR(pos) * pos.risk; }
   // O „bucată” închisă: PnL brut din prețurile efective, comisioane pe notional, slippage = brut ideal − brut efectiv.
   // Intrarea e ordin de piață (taker); ieșirea e taker, sau maker când e ordin limită (profitul parțial).
   function leg(pos, frac, exitTrigger, exitFill, maker) {
@@ -269,8 +274,8 @@
         const why = pos.stop === pos.entry ? 'breakeven' : 'trailing stop';
         return closeReal(pos, t, stopFill(t), t === pos.stop ? why : why + ' (gap)', at, live);
       }
-      if (long) { pos.highestClose = Math.max(pos.highestClose, k.close); pos.stop = Math.max(pos.stop, pos.highestClose - P.TRAIL_R_MULTIPLE * pos.risk); }
-      else { pos.lowestClose = Math.min(pos.lowestClose, k.close); pos.stop = Math.min(pos.stop, pos.lowestClose + P.TRAIL_R_MULTIPLE * pos.risk); }
+      if (long) { pos.highestClose = Math.max(pos.highestClose, k.close); pos.stop = Math.max(pos.stop, pos.highestClose - trailR(pos) * pos.risk); }
+      else { pos.lowestClose = Math.min(pos.lowestClose, k.close); pos.stop = Math.min(pos.stop, pos.lowestClose + trailR(pos) * pos.risk); }
     }
     if (last) pos.checkedFrom = last.time;
     return null;

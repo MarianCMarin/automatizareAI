@@ -165,3 +165,8 @@ table.mini { width:100%; font-size:12px; margin-top:10px; border-collapse:collap
 table.mini td, table.mini th { padding:5px 2px; border-bottom:1px solid var(--line); text-align:left; } table.mini td:last-child { text-align:right; }
 .acct details { margin-top:10px; font-size:13px; } .acct summary { cursor:pointer; color:var(--mut); }
 .warnline { color:#f7c548; font-size:12px; font-weight:600; margin:6px 0; }
+/* Etapa 5: etichetele unice */
+[class^="lbl-"] { display:inline-block; font-size:11px; font-weight:800; letter-spacing:.03em; padding:2px 7px; border-radius:8px; border:1px solid var(--line); }
+.lbl-long { color:var(--up); border-color:var(--up); } .lbl-short { color:var(--down); border-color:var(--down); }
+.lbl-wait { color:var(--mut); } .lbl-invalid, .lbl-data { color:var(--gold); border-color:var(--gold); }
+.exp { color:var(--gold); border:1px solid var(--gold); border-radius:8px; padding:1px 6px; font-size:11px; font-weight:800; }

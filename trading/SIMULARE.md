@@ -168,3 +168,40 @@ Codul e în `js/walkforward.js`, iar panoul e în Auto-trade, pe pista de 1h. Te
 - alegerea pe antrenare;
 - regula de bază sub 20 de tranzacții;
 - funding-ul pe decontarea de 8 ore.
+
+# Variantele A–G (Etapa 4)
+
+Fiecare variantă schimbă **o singură regulă** față de bază (v5). Variantele doar se testează: aplicația live rămâne pe v5 până decide Marian. Codul e în `js/walkforward.js` (`VARIANTS`), iar rezultatele apar în același test walk-forward, sub bază.
+
+| | Variantă | Ce se schimbă |
+| --- | --- | --- |
+| A | Filtru de volatilitate | intră doar dacă ATR14 e peste mediana ultimelor 200 de lumânări |
+| B | Sesiuni | intră doar pe semnale confirmate între 07:00 și 20:00 UTC |
+| C | Țintă parțială 1R | jumătatea se închide la 1R în loc de 0,75R |
+| D | Trailing 2R | după parțial, stopul urmărește prețul la 2R în loc de 1R |
+| E | Stop mai strâns | stop la 0,5% dincolo de lumânarea semnalului în loc de 1% |
+| F | Trend mai strict | EMA200 trebuie să urce (LONG) sau să coboare (SHORT) față de acum 24 de lumânări |
+| G | Interval 4h | aceleași reguli pe lumânări de 4h construite din 1h; ieșirile se verifică tot pe 1h |
+
+## Cum se compară
+
+- **Aceleași luni de test.** Toate variantele se măsoară pe aceleași luni nevăzute ca baza.
+- **Ce se afișează:** număr de tranzacții, medie în R, net, în câte luni varianta a bătut baza, Monte Carlo pe blocuri.
+- **„Trece”** doar dacă îndeplinește toate trei condițiile:
+  - media e peste bază;
+  - **tot** intervalul Monte Carlo de 90% e peste zero;
+  - are cel puțin 20 de tranzacții.
+- **Alegerea walk-forward între bază și A–G.** În fiecare lună de test se folosește candidatul cu cea mai bună medie pe cele 90 de zile dinainte. Așa se vede dacă „alegerea celei mai bune variante” ar fi mers pe date nevăzute.
+- **Atenție la noroc.** Cu 7 variante testate deodată, una poate trece și din noroc. O variantă care trece devine candidat doar dacă o confirmă și lunile următoare, pe hârtie. Schimbarea regulilor live e decizia lui Marian.
+
+# Etichete și Rapid (Etapa 5)
+
+Peste tot se folosesc aceleași cinci etichete:
+- **SETUP LONG** / **SETUP SHORT**: regulile v5 s-au îndeplinit pe lumânarea închisă. E un setup, nu o recomandare. Dacă testul walk-forward arată că regulile de bază pierd, aplicația o spune lângă setup.
+- **AȘTEAPTĂ**: niciun setup.
+- **SETUP INVALIDAT**: a apărut un semnal, dar lumânarea următoare a deschis deja dincolo de stop, deci nu se intră.
+- **DATE INSUFICIENTE**: datele lipsesc sau sunt vechi.
+
+Etichetele apar în: Azi, Semnale (setup-uri, chenarul mare), notificări și lista de perechi.
+
+Modul Rapid și busola pe 15 minute poartă eticheta **EXPERIMENT**, inclusiv în notificări. Sunt separate de regulile v5: nu sunt testate walk-forward, nu intră în statistica principală și nu deblochează nimic.
