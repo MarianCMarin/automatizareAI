@@ -335,6 +335,50 @@ function hero(tid, sym) {
   </div>`;
 }
 
+// ---------- semnale de intrare acum, pe toate monedele ----------
+// Semnalul e cel al pilotului, pe ultima lumânare închisă; e valabil până se închide următoarea.
+const lastSigCache = {};
+function lastSignal(tid, sym) {
+  const m = market[tid][sym]; if (!m || !m.lastClosed) return null;
+  const key = tid + sym + m.lastClosed.time;
+  if (key in lastSigCache) return lastSigCache[key];
+  const c = m.closed.map(k => k.close); let found = null;
+  for (let i = c.length - 2; i >= Math.max(210, c.length - 72); i--) {
+    const r = Pilot.read(c.slice(0, i + 1));
+    if (r.side) { found = { sym, tid, side: r.side, time: m.closed[i].time + TRACKS[tid].ms, price: c[i] }; break; }
+  }
+  return (lastSigCache[key] = found);
+}
+function ago(t) {
+  const min = Math.round((Date.now() - t) / 60000);
+  return min < 60 ? `acum ${min} min` : min < 1440 ? `acum ${Math.round(min / 60)} h` : `acum ${Math.round(min / 1440)} zile`;
+}
+function entryBoard() {
+  const live = [];
+  for (const tid of TRACK_IDS) for (const sym of SYMBOLS) {
+    const m = market[tid][sym];
+    if (m && m.read.side) live.push({ tid, sym, m, p: Pilot.plan(m.read.side, m.lastClosed, S.settings.leverage) });
+  }
+  live.sort((a, b) => (a.tid === 'h1' ? 0 : 1) - (b.tid === 'h1' ? 0 : 1));
+  const loaded = SYMBOLS.filter(s => market.h1[s]).length;
+  if (!loaded) return '';
+  const card = ({ tid, sym, m, p }) => {
+    const long = m.read.side === 'LONG', until = m.lastClosed.time + 2 * TRACKS[tid].ms;
+    return `<div class="entry ${long ? 'long' : 'short'}" data-pick="${tid}:${sym}">
+      <div class="eh"><b>${long ? '⬆' : '⬇'} ${WORD[m.read.side]} ${sym}</b><span class="tag">${TRACKS[tid].label}${tid === 'h1' ? '' : ' · experiment'}</span></div>
+      ${p ? `<div class="ep"><span>Intrare<br><b>${fmt(p.entry)}</b></span><span>Stop-loss<br><b class="neg">${fmt(p.stop)}</b></span><span>Profit parțial<br><b class="pos">${fmt(p.partial)}</b></span></div>` : ''}
+      <small class="muted">Valabil până la ${new Date(until).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })} · atinge pentru detalii</small>
+    </div>`;
+  };
+  if (live.length) return `<div class="board"><h3>Semnale de intrare acum <small>${live.length}</small></h3>${live.map(card).join('')}</div>`;
+  const last = TRACK_IDS.flatMap(tid => SYMBOLS.map(s => lastSignal(tid, s))).filter(Boolean).sort((a, b) => b.time - a.time);
+  const l1 = last.find(x => x.tid === 'h1'), l15 = last.find(x => x.tid === 'm15');
+  const line = (x, span) => x ? `<b>${WORD[x.side]} ${x.sym}</b> pe ${TRACKS[x.tid].label}, ${ago(x.time)} (la ${fmt(x.price)})` : `niciunul în ultimele ${span}`;
+  return `<div class="board none"><h3>Semnale de intrare acum</h3>
+    <p><b>Niciun semnal de intrare acum</b> pe cele ${loaded} monede.</p>
+    <p class="muted">Ultimul semnal pe 1h: ${line(l1, '3 zile')}.<br>Ultimul pe 15m (experiment): ${line(l15, '18 ore')}.</p>
+    <p class="muted">Verific la fiecare lumânare închisă. ${S.settings.notify ? 'Îți trimit notificare când apare unul.' : 'Pornește notificările din Profil ca să afli imediat.'}</p></div>`;
+}
 function renderSemnale() {
   const T = TRACKS[sigTid], mk = market[sigTid];
   const seg = `<div class="seg">${TRACK_IDS.map(t => `<button data-sigtid="${t}" class="${t === sigTid ? 'on' : ''}">${TRACKS[t].name}</button>`).join('')}</div>`;
@@ -343,12 +387,12 @@ function renderSemnale() {
     return `<button data-sym="${s}" class="${s === sigSym ? 'on' : ''}">${s}${NEW.includes(s) ? '<sup>nou</sup>' : ''}${sd ? `<span class="dot ${sd.toLowerCase()}"></span>` : ''}</button>`;
   }).join('');
   const m = mk[sigSym];
-  if (!m) { $('#semnale').innerHTML = `${seg}<div class="chips">${chips}</div><p class="muted">Se încarcă cotațiile…</p>`; return; }
+  if (!m) { $('#semnale').innerHTML = `${entryBoard()}${seg}<div class="chips">${chips}</div><p class="muted">Se încarcă cotațiile…</p>`; return; }
   const x = readings(m, sigTid);
   const tiles = x.tiles.map(t => `<div class="tile ${t.dir > 0 ? 'up' : t.dir < 0 ? 'down' : ''}">
       <div class="t"><span class="ic">${t.ic}</span>${esc(t.k)}</div><div class="v">${esc(t.v)}</div>${spark(t.s, t.dir)}</div>`).join('');
   const at = nextCheck(sigTid);
-  $('#semnale').innerHTML = `${seg}<div class="chips">${chips}</div>
+  $('#semnale').innerHTML = `${entryBoard()}${seg}<div class="chips">${chips}</div>
     <div class="card" style="display:flex;justify-content:space-between;align-items:baseline;padding:10px 14px">
       <span><b>${NAMES[sigSym]}</b> <small class="muted">${sigSym}/USDT</small></span>
       <span><b style="font-size:20px">${fmt(m.price)}</b> <small class="${cls(x.change24)}">${pct(x.change24)} 24h</small></span></div>
@@ -728,6 +772,8 @@ function embed(sel, name, cfg) {
 // ---------- evenimente ----------
 function go(t) { tab = t; render(); if (t === 'grafic') { renderChart(); chartLoop(); } window.scrollTo(0, 0); }
 document.addEventListener('click', async e => {
+  const pk = e.target.closest('[data-pick]');
+  if (pk) { [sigTid, sigSym] = pk.dataset.pick.split(':'); render(); document.querySelector('#semnale .seg') && document.querySelector('#semnale .seg').scrollIntoView({ behavior: 'smooth' }); return; }
   const g = e.target.closest('[data-goto]');
   if (g) { sigSym = g.dataset.goto; sigTid = 'h1'; go('semnale'); return; }
   const b = e.target.closest('button');
@@ -766,7 +812,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-const APP_VERSION = '9';
+const APP_VERSION = '10';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
