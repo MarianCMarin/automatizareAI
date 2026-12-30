@@ -115,6 +115,12 @@ function replay(tid, sym, big, fine, now, events) {
     const rec = Pilot.walk(pos, path(big, fine, pos.checkedFrom, Infinity), events);
     if (rec) { rec.track = tid; st.log.push(rec); delete st.positions[sym]; events.push({ type: 'closed', rec, tid }); }
   }
+  // Stopul urcă după preț (trailing): anunțăm când s-a mutat cu cel puțin 0,25R față de ultimul anunț.
+  const op = st.positions[sym];
+  if (op && op.partialTaken) {
+    const told = op.toldStop == null ? op.entry : op.toldStop;
+    if (Math.abs(op.stop - told) >= 0.25 * op.risk) { op.toldStop = op.stop; events.push({ type: 'stopmove', pos: op, tid }); }
+  }
 }
 
 // Lumânările fine se cer doar când e nevoie: poziție deschisă sau un semnal nou de la ultima verificare.
@@ -170,11 +176,35 @@ async function notify(title, body) {
     else new Notification(title, { body });
   } catch (e) {}
 }
+const DIR = { LONG: 'LONG (Buy)', SHORT: 'SHORT (Sell)' };
 function notifyEvent(e) {
   const tf = e.tid ? ` · ${TRACKS[e.tid].label}` : '';
-  if (e.type === 'opened') notify(`${WORD[e.pos.side]} ${e.pos.sym}${tf}`, `Intrare ${fmt(e.pos.entry)} · stop ${fmt(e.pos.stop)} · x${e.pos.leverage} (simulare)`);
-  if (e.type === 'partial') notify(`Profit parțial ${e.sym}`, `Jumătate închisă la ${fmt(e.price)}, stopul e acum la intrare.`);
-  if (e.type === 'closed') notify(`Închis ${e.rec.sym} ${WORD[e.rec.side]}${tf}`, `${e.rec.reason}: ${pct(e.rec.net)} pe marjă`);
+  if (e.type === 'opened') { const p = e.pos, part = p.entry + (p.side === 'LONG' ? 1 : -1) * P.PARTIAL_R * p.risk;
+    notify(`INTRĂ ${DIR[p.side]} ${p.sym} x${p.leverage}${tf}`, `Intrare ${fmt(p.entry)} · stop-loss ${fmt(p.stop)} · închizi jumătate la ${fmt(part)}`); }
+  if (e.type === 'partial') notify(`ÎNCHIDE JUMĂTATE ${e.sym}`, `Prețul a atins ${fmt(e.price)}. Închide 50% și mută stop-loss-ul la intrare.`);
+  if (e.type === 'stopmove') notify(`MUTĂ STOP-LOSS ${e.pos.sym}`, `Mută stop-loss-ul la ${fmt(e.pos.stop)} (urmărește prețul, profitul rămas e protejat).`);
+  if (e.type === 'closed') notify(`IEȘI din ${e.rec.sym} ${DIR[e.rec.side]}${tf}`, `Ieșire la ${fmt(e.rec.exit)} (${e.rec.reason}) · ${pct(e.rec.net)} pe marjă`);
+}
+
+// Ce faci acum cu pozițiile deschise și ce s-a închis recent: aceleași reguli ca pilotul, ca instrucțiuni.
+function actionBoard() {
+  const open = TRACK_IDS.flatMap(tid => Object.values(S.tracks[tid].positions).map(p => ({ p, tid })));
+  const recent = TRACK_IDS.flatMap(tid => S.tracks[tid].log.map(r => ({ r, tid }))).filter(x => Date.now() - x.r.closedAt < 6 * HOUR).sort((a, b) => b.r.closedAt - a.r.closedAt);
+  if (!open.length && !recent.length) return '';
+  const card = ({ p, tid }) => {
+    const long = p.side === 'LONG', part = p.entry + (long ? 1 : -1) * P.PARTIAL_R * p.risk;
+    const price = market[tid][p.sym] && market[tid][p.sym].price, live = price ? Pilot.netLeg(p.side, p.entry, price, 1, p.leverage) : null;
+    const todo = !p.partialTaken
+      ? `<b>ȚINE poziția.</b> Stop-loss la <b class="neg">${fmt(p.stop)}</b>. Când prețul ajunge la <b class="pos">${fmt(part)}</b>, închizi jumătate.`
+      : `<b>Jumătate luată.</b> Stop-loss-ul trebuie să fie la <b>${fmt(p.stop)}</b> ${p.stop === p.entry ? '(la intrare, nu mai poți pierde)' : '(urcă după preț)'}. Restul îl ții până îl atinge.`;
+    return `<div class="entry ${long ? 'long' : 'short'} act" data-pick="${tid}:${p.sym}">
+      <div class="eh"><b>${long ? '⬆' : '⬇'} ${DIR[p.side]} ${p.sym} x${p.leverage}</b><span class="tag">${TRACKS[tid].label}${tid === 'h1' ? '' : ' · experiment'}</span></div>
+      <div class="ep"><span>Intrare<br><b>${fmt(p.entry)}</b></span><span>Acum<br><b>${fmt(price)}</b></span><span>Pe marjă<br><b class="${live >= 0 ? 'pos' : 'neg'}">${live == null ? '–' : pct(live)}</b></span></div>
+      <p class="todo">${todo}</p></div>`;
+  };
+  const done = ({ r, tid }) => `<div class="exit"><b>IEȘIT ${r.side === 'LONG' ? '⬆' : '⬇'} ${r.sym}</b> la ${fmt(r.exit)} · ${esc(r.reason)} · <b class="${r.net >= 0 ? 'pos' : 'neg'}">${pct(r.net)}</b> <small class="muted">${TRACKS[tid].label}, ${ago(r.closedAt)}</small></div>`;
+  return `<div class="board"><h3>Ce faci acum <small>${open.length} ${open.length === 1 ? 'poziție deschisă' : 'poziții deschise'}</small></h3>
+    ${open.map(card).join('')}${recent.length ? `<div class="exits">${recent.slice(0, 4).map(done).join('')}</div>` : ''}</div>`;
 }
 
 // ---------- formatare ----------
@@ -365,7 +395,7 @@ function entryBoard() {
   const card = ({ tid, sym, m, p }) => {
     const long = m.read.side === 'LONG', until = m.lastClosed.time + 2 * TRACKS[tid].ms;
     return `<div class="entry ${long ? 'long' : 'short'}" data-pick="${tid}:${sym}">
-      <div class="eh"><b>${long ? '⬆' : '⬇'} ${WORD[m.read.side]} ${sym}</b><span class="tag">${TRACKS[tid].label}${tid === 'h1' ? '' : ' · experiment'}</span></div>
+      <div class="eh"><b>${long ? '⬆' : '⬇'} INTRĂ ${DIR[m.read.side]} ${sym}</b><span class="tag">${TRACKS[tid].label}${tid === 'h1' ? '' : ' · experiment'}</span></div>
       ${p ? `<div class="ep"><span>Intrare<br><b>${fmt(p.entry)}</b></span><span>Stop-loss<br><b class="neg">${fmt(p.stop)}</b></span><span>Profit parțial<br><b class="pos">${fmt(p.partial)}</b></span></div>` : ''}
       <small class="muted">Valabil până la ${new Date(until).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })} · atinge pentru detalii</small>
     </div>`;
@@ -387,12 +417,12 @@ function renderSemnale() {
     return `<button data-sym="${s}" class="${s === sigSym ? 'on' : ''}">${s}${NEW.includes(s) ? '<sup>nou</sup>' : ''}${sd ? `<span class="dot ${sd.toLowerCase()}"></span>` : ''}</button>`;
   }).join('');
   const m = mk[sigSym];
-  if (!m) { $('#semnale').innerHTML = `${entryBoard()}${seg}<div class="chips">${chips}</div><p class="muted">Se încarcă cotațiile…</p>`; return; }
+  if (!m) { $('#semnale').innerHTML = `${actionBoard()}${entryBoard()}${seg}<div class="chips">${chips}</div><p class="muted">Se încarcă cotațiile…</p>`; return; }
   const x = readings(m, sigTid);
   const tiles = x.tiles.map(t => `<div class="tile ${t.dir > 0 ? 'up' : t.dir < 0 ? 'down' : ''}">
       <div class="t"><span class="ic">${t.ic}</span>${esc(t.k)}</div><div class="v">${esc(t.v)}</div>${spark(t.s, t.dir)}</div>`).join('');
   const at = nextCheck(sigTid);
-  $('#semnale').innerHTML = `${entryBoard()}${seg}<div class="chips">${chips}</div>
+  $('#semnale').innerHTML = `${actionBoard()}${entryBoard()}${seg}<div class="chips">${chips}</div>
     <div class="card" style="display:flex;justify-content:space-between;align-items:baseline;padding:10px 14px">
       <span><b>${NAMES[sigSym]}</b> <small class="muted">${sigSym}/USDT</small></span>
       <span><b style="font-size:20px">${fmt(m.price)}</b> <small class="${cls(x.change24)}">${pct(x.change24)} 24h</small></span></div>
@@ -812,7 +842,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '11';
+var APP_VERSION = '12';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
