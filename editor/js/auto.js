@@ -691,9 +691,15 @@ function applyEN(text) {
 // Cuvintele, reparate unul câte unul înainte de montaj (ca și subtitrarea cuvânt cu cuvânt să iasă corect):
 // „-a”, „-ti” se lipesc de cuvântul dinainte; „EI” spus ca „AI” rămâne AI; diacriticele lipsă se pun la loc.
 const RO_W = { 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'făl': 'fă-l', 'fal': 'fă-l', 'veșce': 'vezi ce', 'vesce': 'vezi ce', 'vezce': 'vezi ce', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată' };
-const RO_2 = { 'acela si': 'același', 'aceea si': 'aceeași', 'acelasi': 'același', 'si-a': 'și-a', 'si-au': 'și-au', 'fara-ti': 'fără-ți' };
+const RO_2 = { 'complete diferite': 'complet diferite', 'complete diferit': 'complet diferit', 'primeste oferta': 'primește o ofertă', 'acela si': 'același', 'aceea si': 'aceeași', 'acelasi': 'același', 'si-a': 'și-a', 'si-au': 'și-au', 'fara-ti': 'fără-ți' };
+// Whisper aude uneori persoana I („ca să ofer”) unde vorbești cu omul din fața camerei („ca să oferi”):
+// când fraza e la persoana a II-a (ai, îți, tău, poți…), verbul de după „să” trece și el la a II-a
+const P1_P2 = { 'ofer': 'oferi', 'triplesc': 'triplezi', 'dublez': 'dublezi', 'castig': 'câștigi', 'câștig': 'câștigi', 'fac': 'faci', 'construiesc': 'construiești', 'vand': 'vinzi', 'vând': 'vinzi', 'gasesc': 'găsești', 'găsesc': 'găsești' };
+const YOU = /^(ai|îți|iti|tău|tau|ta|tăi|tale|poți|poti|vrei|faci|știi|stii|tine|te)$/;
 export function fixWords(ws) {
   if (!ws || !ws.length) return ws;
+  if (ws.some(x => YOU.test(norm(x.w))) && !ws.some(x => /^(eu|meu|mea|mei|mele|mine)$/.test(norm(x.w))))
+    ws.forEach((x, i) => { const v = P1_P2[norm(x.w)]; if (v && i > 0 && /^(să|sa|-ți|să-ți|sa-ti|îți|iti)$/.test(norm(ws[i - 1].w).replace(/^.*-/, '-').replace(/^-ti$/, '-ți')) ) x.w = x.w.replace(/[\p{L}]+/u, v); });
   const fx = w => { const m = w.match(/^([^\p{L}\p{N}-]*)([\p{L}\p{N}-]+)([^\p{L}\p{N}]*)$/u); if (!m) return w; const lo = m[2].toLowerCase(); let r = lo === 'ei' && m[2] === 'EI' ? 'AI' : RO_W[lo]; if (!r) return w; if (m[2][0] !== m[2][0].toLowerCase() && r !== 'AI') r = r[0].toUpperCase() + r.slice(1); return m[1] + r + m[3]; };
   const out = [];
   for (const x of ws) {
