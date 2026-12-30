@@ -187,10 +187,67 @@ export async function transcribeCloud(audio, lang, key, onStatus) {
 
 export async function transcribe(audio, lang, onStatus, quality = 'fast') {
   let key = ''; try { key = (localStorage.getItem('groqKey') || '').trim(); } catch (e) {}
+  // Cu cheie: ascult în ambele feluri. Modelul de pe telefon scrie fiecare reluare și dă secunde bune (din el se fac tăieturile);
+  // modelul mare din cloud scrie cuvintele corect, dar „curăță” singur reluările și are secunde mai largi.
+  // Așa că păstrez cuvintele și secundele de pe telefon și le corectez doar scrierea după cloud.
   if (key) {
-    try { return await transcribeCloud(audio, lang, key, onStatus); }
+    let cloud = null;
+    try { cloud = await transcribeCloud(audio, lang, key, onStatus); }
     catch (e) { transcribe.lastError = String(e && e.message || e); console.warn('ascultare în cloud nereușită', e); onStatus && onStatus('Cloud indisponibil, ascult pe telefon…'); }
+    if (cloud) {
+      try {
+        const local = await transcribeLocal(audio, lang, onStatus, quality);
+        if (!local.some(c => c.w && c.w.length)) throw new Error('fără cuvinte pe telefon');
+        const n = fixWithCloud(local, cloud);
+        transcribe.mode = 'local+cloud'; window.__asrMode = 'local+cloud:' + n;
+        return local;
+      } catch (e) { transcribe.mode = 'cloud'; window.__asrMode = 'cloud'; return cloud; }
+    }
   }
+  return transcribeLocal(audio, lang, onStatus, quality);
+}
+
+// Potrivește cuvintele de pe telefon cu cele din cloud (aliniere pe litere, în ordine) și ia scrierea din cloud
+// acolo unde cuvintele seamănă (de ex. „Fătestul” → „Fă testul”, „subtrări” → „subtitrări”). Reluările nescrise în cloud
+// rămân cum le-a auzit telefonul, ca să fie tăiate.
+export function fixWithCloud(local, cloud) {
+  const L = [], C = [];
+  local.forEach(c => (c.w || []).forEach(x => L.push(x)));
+  cloud.forEach(c => (c.w || []).forEach(x => C.push(x)));
+  const nk = w => key(w).join('');
+  const lev = (a, b) => { const d = Array.from({ length: b.length + 1 }, (_, q) => q); for (let p = 1; p <= a.length; p++) { let pr = d[0]; d[0] = p; for (let q = 1; q <= b.length; q++) { const t = d[q]; d[q] = Math.min(d[q] + 1, d[q - 1] + 1, pr + (a[p - 1] === b[q - 1] ? 0 : 1)); pr = t; } } return d[b.length]; };
+  const sim = (a, b) => { if (!a || !b) return 0; return 1 - lev(a, b) / Math.max(a.length, b.length); };
+  const la = L.map(x => nk(x.w)), ca = C.map(x => nk(x.w));
+  const n = L.length, m = C.length, G = -0.35;
+  if (!n || !m || n * m > 4e6) return 0;
+  const S = Array.from({ length: n + 1 }, () => new Float32Array(m + 1));
+  for (let i = 1; i <= n; i++) S[i][0] = i * G;
+  for (let j = 1; j <= m; j++) S[0][j] = j * G;
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) {
+    const v = sim(la[i - 1], ca[j - 1]);
+    S[i][j] = Math.max(S[i - 1][j - 1] + (v >= 0.5 ? v : v - 1), S[i - 1][j] + G, S[i][j - 1] + G);
+  }
+  let i = n, j = m, fixed = 0;
+  while (i > 0 && j > 0) {
+    const v = sim(la[i - 1], ca[j - 1]);
+    if (Math.abs(S[i][j] - (S[i - 1][j - 1] + (v >= 0.5 ? v : v - 1))) < 1e-4) {
+      if (v >= 0.5 && v < 1 && Math.abs(L[i - 1].s - C[j - 1].s) < 3) {
+        // un cuvânt de pe telefon poate fi două în cloud („Fătestul” = „Fă testul”)
+        const two = j > 1 && sim(la[i - 1], ca[j - 2] + ca[j - 1]) > v + 0.1;
+        const core = (two ? C[j - 2].w + ' ' + C[j - 1].w : C[j - 1].w).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+        const m2 = L[i - 1].w.match(/^([^\p{L}\p{N}]*)[\s\S]*?([^\p{L}\p{N}]*)$/u) || ['', '', ''];
+        let w = core; if (L[i - 1].w[0] && L[i - 1].w[0] !== L[i - 1].w[0].toLowerCase()) w = w[0].toUpperCase() + w.slice(1); else if (w[0] && !/^[A-ZĂÂÎȘȚ]{2,}$/.test(w)) w = w[0].toLowerCase() + w.slice(1);
+        if (core) { L[i - 1].w = m2[1] + w + m2[2]; fixed++; }
+      }
+      i--; j--;
+    } else if (Math.abs(S[i][j] - (S[i - 1][j] + G)) < 1e-4) i--;
+    else j--;
+  }
+  local.forEach(c => { if (c.w && c.w.length) c.text = c.w.map(x => x.w).join(' '); });
+  return fixed;
+}
+
+async function transcribeLocal(audio, lang, onStatus, quality) {
   // Încercările, pe rând: modelul ales cuvânt cu cuvânt (pe bucăți, apoi dintr-o bucată), apoi modelul mic
   // (descărcare de ~80 MB, merge și pe internet slab), apoi frază cu frază. O descărcare căzută se reia o dată.
   const big = quality === 'best' ? 'onnx-community/whisper-small' : 'onnx-community/whisper-base';
@@ -773,7 +830,7 @@ function applyEN(text) {
 }
 // Cuvintele, reparate unul câte unul înainte de montaj (ca și subtitrarea cuvânt cu cuvânt să iasă corect):
 // „-a”, „-ti” se lipesc de cuvântul dinainte; „EI” spus ca „AI” rămâne AI; diacriticele lipsă se pun la loc.
-const RO_W = { 'edită': 'edita', 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'făl': 'fă-l', 'fal': 'fă-l', 'veșce': 'vezi ce', 'vesce': 'vezi ce', 'vezce': 'vezi ce', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată', 'fătestul': 'fă testul', 'fatestul': 'fă testul', 'fătestu': 'fă testul', 'subtrări': 'subtitrări', 'subtrari': 'subtitrări', 'subtrare': 'subtitrare', 'intervia': 'intervii', 'renuz': 'renunț', 'renunti': 'renunți', 'piezi': 'pierzi', 'piarzi': 'pierzi' };
+const RO_W = { 'edită': 'edita', 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'făl': 'fă-l', 'fal': 'fă-l', 'veșce': 'vezi ce', 'vesce': 'vezi ce', 'vezce': 'vezi ce', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată', 'fătestul': 'fă testul', 'fatestul': 'fă testul', 'fătestu': 'fă testul', 'subtrări': 'subtitrări', 'subtrari': 'subtitrări', 'subtrare': 'subtitrare', 'intervia': 'intervii', 'renuz': 'renunț', 'renunti': 'renunți', 'piezi': 'pierzi', 'piarzi': 'pierzi', 'relorile': 'erorile' };
 const RO_2 = { 'complete diferite': 'complet diferite', 'complete diferit': 'complet diferit', 'primeste oferta': 'primește o ofertă', 'acela si': 'același', 'aceea si': 'aceeași', 'acelasi': 'același', 'si-a': 'și-a', 'si-au': 'și-au', 'fara-ti': 'fără-ți', 'gat testul': 'fă testul', 'fa testul': 'fă testul' };
 // Whisper aude uneori persoana I („ca să ofer”) unde vorbești cu omul din fața camerei („ca să oferi”):
 // când fraza e la persoana a II-a (ai, îți, tău, poți…), verbul de după „să” trece și el la a II-a
