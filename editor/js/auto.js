@@ -172,20 +172,29 @@ async function transcribeWith(model, mode, audio, lang, onStatus) {
   }
   onStatus && onStatus('Ascult ce se spune și scriu subtitrările…');
   const pcm = await to16k(audio);
-  const out = await asrPipe(pcm, {
-    language: lang === 'en' ? 'english' : 'romanian',
-    task: 'transcribe',
-    chunk_length_s: 30,
-    stride_length_s: 5,
-    return_timestamps: mode === 'word' ? 'word' : true,
-  });
+  const language = lang === 'en' ? 'english' : 'romanian';
   if (mode === 'word') {
-    const ws = (out.chunks || []).map(c => ({ w: (c.text || '').trim(), s: c.timestamp[0], e: c.timestamp[1] ?? c.timestamp[0] + 0.3 }))
-      .filter(x => x.w && !/^\[.*\]$/.test(x.w) && x.s != null);
+    // Cuvânt cu cuvânt: secundele cuvintelor ies greșite când modelul își lipește singur bucățile de 30 s.
+    // Așa că împart eu sunetul în bucăți de cel mult 25 s, tăiate în liniște, și adun secundele corect.
+    const pieces = splitQuiet(pcm, 16000, 25);
+    const ws = [];
+    for (let k = 0; k < pieces.length; k++) {
+      const [a, b] = pieces[k];
+      if (pieces.length > 1) onStatus && onStatus(`Ascult ce se spune și scriu subtitrările… ${Math.round(k / pieces.length * 100)}%`);
+      const out = await asrPipe(pcm.subarray(a, b), { language, task: 'transcribe', return_timestamps: 'word' });
+      const off = a / 16000;
+      for (const c of out.chunks || []) {
+        const w = (c.text || '').trim();
+        if (!w || /^\[.*\]$/.test(w) || c.timestamp[0] == null) continue;
+        ws.push({ w, s: off + c.timestamp[0], e: off + (c.timestamp[1] ?? c.timestamp[0] + 0.3) });
+      }
+    }
+    refineWords(ws, pcm, 16000);
     const clean = dropHalu(ws);
     if (!clean.length) throw new Error('fără cuvinte');
     return wordsToSentences(clean);
   }
+  const out = await asrPipe(pcm, { language, task: 'transcribe', chunk_length_s: 30, stride_length_s: 5, return_timestamps: true });
   const chunks = (out.chunks || []).map(c => ({ text: (c.text || '').trim(), s: c.timestamp[0], e: c.timestamp[1] ?? (c.timestamp[0] + 3) }))
     .filter(c => c.text && !/^\[.*\]$/.test(c.text) && !HALU.some(h => deacc(c.text).toLowerCase().replace(/[^a-z0-9 ]/g, '').includes(h)));
   return chunks;
@@ -223,6 +232,17 @@ export function wordCuts(tr) {
     const end = j < ws.length ? ws[j].s - 0.03 : ws[j - 1].e;
     cuts.push([Math.max(0, ws[i].s - 0.02), end]);
   };
+  // începuturi abandonate: o frază scurtă (1-5 cuvinte) cu care începe și fraza următoare
+  // („Talentul… Talentul… Talentul nu e de ajuns”): se scoate, oricât de lungă a fost pauza de gândire
+  const T = (tr || []).filter(c => c.w && c.w.length);
+  for (let a = 0; a + 1 < T.length; a++) {
+    const A = T[a].w.map(x => key(x.w).join(' ')).filter(Boolean), B = T[a + 1].w.map(x => key(x.w).join(' ')).filter(Boolean);
+    if (!A.length || A.length > 5 || B.length <= A.length - 1 || T[a + 1].s - T[a].e > 15) continue;
+    const pre = A.every((w, q) => q < A.length - 1 ? w === B[q] : (w === B[q] || (w.length >= 2 && B[q] && B[q].startsWith(w))));
+    if (!pre || (A.length === B.length && A.length <= 2 && REPEAT_OK.has(A[0]))) continue;
+    const i0 = ws.indexOf(T[a].w[0]), j0 = ws.indexOf(T[a + 1].w[0]);
+    if (i0 >= 0 && j0 > i0) cut(i0, j0);
+  }
   for (let i = 0; i < ws.length; i++) {
     if (ws[i].cut) continue;
     if (!k[i]) continue;
@@ -237,6 +257,8 @@ export function wordCuts(tr) {
       if (n === 1 && acro(ws[i].w) !== acro(ws[i + 1].w)) continue; // „departament AI, ai putea”: AI și „ai” nu sunt o repetiție
       // după o greșeală te oprești să te gândești: reluarea poate veni și după 3-4 secunde
       if (ws[i + n].s - ws[i + n - 1].e > 4) continue;
+      // o frază încheiată („…e important. Important e să…”) nu e o încercare greșită
+      if (n < 4 && /[.!?]$/.test(ws[i + n - 1].w)) continue;
       cut(i, i + n); done = true;
     }
     if (done) continue;
@@ -256,6 +278,7 @@ export function wordCuts(tr) {
       if (sid[i] !== sid[j] && (i === 0 || sid[i - 1] !== sid[i]) && sid[j - 1] === sid[i] && sid[j] !== sid[i]) continue;
       if (L <= 2 && k.slice(i, j).every(w => REPEAT_OK.has(w))) continue;
       if (ws[j].s - ws[j - 1].e > 4) continue;
+      if (L < 4 && /[.!?]$/.test(ws[j - 1].w)) continue;
       cut(i, j); done = true;
     }
     if (done) continue;
@@ -540,7 +563,7 @@ export function direct({ items, music, musicBeats, options, timeline }) {
   // titlul de deschidere (cârligul)
   let hook = (options.title || '').trim();
   if (!hook && talking.length && talking[0].analysis.transcript && talking[0].analysis.transcript.length) {
-    hook = talking[0].analysis.transcript[0].text.split(/\s+/).slice(0, 7).join(' ').replace(/[,.;:]+$/, '');
+    hook = (talking[0].analysis.transcript.find(c => c.text && c.text.trim()) || { text: '' }).text.split(/\s+/).slice(0, 7).join(' ').replace(/[,.;:]+$/, '');
   }
   if (hook) texts.push({ id: uid(), text: hook.toUpperCase(), start: 0, end: Math.min(3, Math.max(1.5, timeline(clips) * 0.3)), style: 'title', x: 0.5, y: 0.16, size: 1, color: '#ffffff', accent: '#ff3b5c' });
 
@@ -657,4 +680,43 @@ export function dropHalu(ws) {
     }
   }
   return ws.filter((_, i) => !kill.has(i));
+}
+
+// Bucăți de cel mult maxS secunde, tăiate în cel mai liniștit loc dintre 60% și 100% din lungime.
+export function splitQuiet(pcm, sr, maxS = 25) {
+  const { env, hop } = envelope(pcm, sr, 0.02);
+  const per = Math.round(maxS / hop), out = [];
+  let a = 0;
+  while (env.length - a > per) {
+    let best = a + per, bv = Infinity;
+    for (let i = a + Math.round(per * 0.6); i < a + per; i++) {
+      const v = (env[i - 1] + env[i] + env[i + 1]) / 3;
+      if (v < bv) { bv = v; best = i; }
+    }
+    out.push([Math.round(a * hop * sr), Math.round(best * hop * sr)]);
+    a = best;
+  }
+  out.push([Math.round(a * hop * sr), pcm.length]);
+  return out;
+}
+// Marginile cuvintelor, potrivite pe sunet: finalul se întinde cât încă se aude vocea (consoanele slabe de la final),
+// începutul se trage înapoi până unde pornește vocea; niciodată peste cuvântul vecin.
+export function refineWords(ws, pcm, sr) {
+  if (!ws.length) return ws;
+  const { env, hop } = envelope(pcm, sr, 0.01);
+  const sorted = Array.from(env).sort((x, y) => x - y);
+  const floor = sorted[Math.floor(sorted.length * 0.1)], peak = sorted[Math.floor(sorted.length * 0.97)];
+  const thr = floor + 0.2 * (peak - floor);
+  const on = t => { const i = Math.round(t / hop); return i >= 0 && i < env.length && env[i] > thr; };
+  ws.sort((x, y) => x.s - y.s);
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i], nx = ws[i + 1], pv = ws[i - 1];
+    if (w.e < w.s) w.e = w.s + 0.2;
+    const lim = Math.min(w.e + 0.3, nx ? nx.s - 0.02 : w.e + 0.3);
+    while (w.e + 0.01 < lim && on(w.e + 0.01)) w.e += 0.01;
+    const lo = Math.max(w.s - 0.15, pv ? pv.e + 0.02 : 0);
+    while (w.s - 0.01 > lo && on(w.s - 0.01)) w.s -= 0.01;
+    w.s = +w.s.toFixed(3); w.e = +w.e.toFixed(3);
+  }
+  return ws;
 }
