@@ -498,7 +498,10 @@ export function direct({ items, music, musicBeats, options, timeline }) {
         }
         return [s, e];
       };
-      const spoken = subtract(it.analysis.segments.map(widen), rr);
+      // după lărgire, bucățile vecine se pot suprapune: se unesc, altfel aceeași bucată de sunet s-ar auzi de două ori
+      const wide = it.analysis.segments.map(widen).sort((a, b) => a[0] - b[0]), merged = [];
+      for (const g of wide) { const l = merged[merged.length - 1]; if (l && g[0] <= l[1] + 0.02) l[1] = Math.max(l[1], g[1]); else merged.push([...g]); }
+      const spoken = subtract(merged, rr);
       for (const [s, e] of trimEdges(spoken, it.analysis.transcript)) {
         // planurile lungi se rup în două-trei cadre cu încadrare diferită
         const n = Math.max(1, Math.round((e - s) / maxShot));
@@ -631,7 +634,7 @@ const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Corecturile tale au întâietate; lista se completează singură din ce corectezi tu.
 const deacc = w => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const EN = {
-  'risarci': 'research', 'risarciul': 'research-ul', 'riserci': 'research', 'riseci': 'research', 'risarch': 'research', 'ri sarci': 'research', 'ri serci': 'research', 'risorci': 'research',
+  'risarci': 'research', 'risarcii': 'research', 'risarciuri': 'research-uri', 'risarciul': 'research-ul', 'riserci': 'research', 'riseci': 'research', 'risarch': 'research', 'ri sarci': 'research', 'ri serci': 'research', 'risorci': 'research',
   'promt': 'prompt', 'promptul': 'prompt-ul', 'prompturi': 'prompt-uri', 'promturi': 'prompt-uri',
   'ceat gpt': 'ChatGPT', 'ciat gpt': 'ChatGPT', 'chat gpt': 'ChatGPT', 'cet gpt': 'ChatGPT', 'ceatgpt': 'ChatGPT', 'chatgpt': 'ChatGPT', 'ceat gi pi ti': 'ChatGPT', 'ciat gi pi ti': 'ChatGPT',
   'clod': 'Claude', 'clodul': 'Claude', 'claud': 'Claude', 'cloud cod': 'Claude Code', 'clod cod': 'Claude Code', 'claude cod': 'Claude Code',
@@ -676,8 +679,13 @@ function applyEN(text) {
   }
   return out.join('');
 }
+// greșeli de scriere pe care Whisper le face în română (diacritice puse greșit sau lipsă)
+const RO = { 'gărantează': 'garantează', 'gărantez': 'garantez', 'gărantat': 'garantat', 'gărantie': 'garanție', 'continut': 'conținut', 'continutul': 'conținutul', 'continutului': 'conținutului', 'servici': 'servicii' };
+function applyRO(text) {
+  return text.replace(/[\p{L}-]+/gu, w => { const r = RO[w.toLowerCase()]; if (!r) return w; return w[0] !== w[0].toLowerCase() ? r[0].toUpperCase() + r.slice(1) : r; });
+}
 export function applyFixes(text, fixes = getFixes()) {
-  let out = applyEN(text);
+  let out = applyRO(applyEN(text));
   // întâi expresiile din mai multe cuvinte
   for (const k of Object.keys(fixes).filter(k => k.includes(' ')).sort((x, y) => y.length - x.length)) {
     const re = new RegExp('(^|[^\\p{L}\\p{N}])' + k.split(' ').map(escRe).join('[^\\p{L}\\p{N}]+') + '(?=$|[^\\p{L}\\p{N}])', 'giu');
