@@ -141,20 +141,29 @@ let asrPipe = null, asrModel = '';
 // Întâi încerc ascultarea cuvânt cu cuvânt (fiecare cuvânt cu secunda lui exactă), ca să pot tăia
 // bâlbele și cuvintele repetate din mijlocul frazei. Dacă telefonul nu poate, ascult frază cu frază.
 export async function transcribe(audio, lang, onStatus, quality = 'fast') {
-  const base = quality === 'best' ? 'onnx-community/whisper-small' : 'onnx-community/whisper-base';
-  try {
-    return await transcribeWith(base + '_timestamped', 'word', audio, lang, onStatus);
-  } catch (e) {
-    console.warn('ascultare pe bucăți indisponibilă', e); transcribe.lastError = String(e && e.message || e);
+  // Încercările, pe rând: modelul ales cuvânt cu cuvânt (pe bucăți, apoi dintr-o bucată), apoi modelul mic
+  // (descărcare de ~80 MB, merge și pe internet slab), apoi frază cu frază. O descărcare căzută se reia o dată.
+  const big = quality === 'best' ? 'onnx-community/whisper-small' : 'onnx-community/whisper-base';
+  const small = 'onnx-community/whisper-base';
+  const tries = [[big + '_timestamped', 'word'], [big + '_timestamped', 'wordOne']];
+  if (big !== small) tries.push([small + '_timestamped', 'word']);
+  tries.push([small, 'phrase']);
+  let last;
+  for (const [model, mode] of tries) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { return await transcribeWith(model, mode, audio, lang, onStatus); }
+      catch (e) {
+        last = e; transcribe.lastError = String(e && e.message || e);
+        console.warn('ascultare nereușită', model, mode, e);
+        asrPipe = null; asrModel = '';
+        const net = /fetch|network|load/i.test(transcribe.lastError);
+        if (!net) break;
+        onStatus && onStatus('Descărcarea modelului s-a întrerupt, încerc din nou…');
+        await new Promise(r => setTimeout(r, 3000));
+      }
+    }
   }
-  try {
-    // varianta de dinainte (o singură ascultare, bucăți lipite de model), dacă cea pe bucăți nu merge pe telefon
-    return await transcribeWith(base + '_timestamped', 'wordOne', audio, lang, onStatus);
-  } catch (e) {
-    console.warn('ascultare cuvânt cu cuvânt indisponibilă', e); transcribe.lastError = String(e && e.message || e);
-    asrPipe = null; asrModel = '';
-    return await transcribeWith(base, 'phrase', audio, lang, onStatus);
-  }
+  throw last;
 }
 async function transcribeWith(model, mode, audio, lang, onStatus) {
   if (asrModel !== model) asrPipe = null;
