@@ -1,6 +1,6 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v19**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v20**.
 
 ## Ce face aplicația
 - **Ce dă:** semnale de intrare și de ieșire, Long și Short, pentru futures cu levier x2 sau x5 pe Pionex. Ordinele le pune Marian manual.
@@ -80,6 +80,13 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - **Concluzie:** mai puține tranzacții, pe mișcări mai mari, scad costurile, dar niciun avantaj nu e demonstrat.
 
    v19 reîncearcă istoricul care nu se încarcă și avertizează dacă lipsește o monedă.
+
+   **v20** (pașii aprobați de Marian):
+   - variantele noi **H** (4h + volatilitate) și **I** (intrare cu ordin limită);
+   - istoric de **36 de luni**;
+   - criteriul fix: medie peste bază, Monte Carlo tot peste zero, minimum 100 de tranzacții, pe plus și la slippage stresat.
+
+   Rezultatul pe date reale: încă nerulat.
 5. **Etichete și Rapid.** ✅ Făcută în v18:
    - SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE în Azi, Semnale și notificări;
    - setup-ul nu mai e formulat ca recomandare;

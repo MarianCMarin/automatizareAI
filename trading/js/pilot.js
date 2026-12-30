@@ -182,18 +182,29 @@
   // Întoarce null dacă setup-ul e invalidat (prețul de intrare e deja dincolo de stop).
   // `cfg` (opțional, doar pentru testele de variante din Etapa 4): { stopBuffer, partialR, trailR }.
   // Fără cfg, regulile sunt exact cele de bază (v5).
+  const long_ = side => side === 'LONG';
   function openReal(sym, side, sig, next, leverage, margin, c, cfg) {
     const dir = side === 'LONG' ? 1 : -1;
     const buf = cfg && cfg.stopBuffer != null ? cfg.stopBuffer : P.STOP_BUFFER;
     const stop = side === 'LONG' ? sig.low * (1 - buf) : sig.high * (1 + buf);
-    const entryTrigger = next.open, entry = buyFill(dir, entryTrigger, c.slip);
+    let entryTrigger = next.open, entry = buyFill(dir, entryTrigger, c.slip), entryMaker = false;
+    // Varianta cu ordin limită: ordinul stă la prețul de închidere al semnalului cât ține lumânarea următoare.
+    // Se execută doar dacă prețul trece prin el (nu doar îl atinge: alții pot fi înaintea ta la coadă);
+    // dacă lumânarea deschide deja dincolo de el, în favoarea ta, se execută la deschidere. Comision maker, fără slippage.
+    if (cfg && cfg.limitEntry) {
+      const L = sig.close;
+      if (long_(side) ? next.open <= L : next.open >= L) entryTrigger = next.open;
+      else if (long_(side) ? next.low < L : next.high > L) entryTrigger = L;
+      else return { unfilled: true };
+      entry = entryTrigger; entryMaker = true;
+    }
     if (!(dir * (entry - stop) > 0)) return null;
     const risk = Math.abs(entry - stop);
     return {
       model: 'real', sym, side, leverage, margin, rules: P.RULES_VERSION, costs: c,
       signalAt: sig.time, signalPrice: sig.close, openedAt: next.time, entryTrigger, entry, stop, risk, initialStop: stop,
       partialTaken: false, legs: [], funding: 0, fundingN: 0, fundingEst: 0, fundT: next.time,
-      highestClose: entry, lowestClose: entry, checkedFrom: next.time, ...(cfg ? { cfg } : {}),
+      highestClose: entry, lowestClose: entry, checkedFrom: next.time, ...(cfg ? { cfg } : {}), ...(entryMaker ? { entryMaker } : {}),
     };
   }
   const partialR = pos => pos.cfg && pos.cfg.partialR != null ? pos.cfg.partialR : P.PARTIAL_R;
@@ -206,7 +217,8 @@
     const gross = frac * dir * (exitFill / pos.entry - 1) * L;
     const ideal = frac * dir * (exitTrigger / pos.entryTrigger - 1) * L;
     const exitFee = maker ? (c.feeMaker != null ? c.feeMaker : c.fee) : c.fee;
-    const fees = frac * L * (c.fee + exitFee * exitFill / pos.entry);
+    const entryFee = pos.entryMaker ? (c.feeMaker != null ? c.feeMaker : c.fee) : c.fee;
+    const fees = frac * L * (entryFee + exitFee * exitFill / pos.entry);
     return { frac, exitTrigger, exitFill, gross, fees, slip: ideal - gross };
   }
   function remainingFrac(pos) { return pos.partialTaken ? 1 - P.PARTIAL_FRACTION : 1; }

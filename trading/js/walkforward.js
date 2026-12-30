@@ -18,6 +18,7 @@
     TEST_DAYS: 30,      // perioada nevăzută pe care se verifică
     STEP_DAYS: 30,      // cu cât se mută fereastra
     MIN_TRAIN_TRADES: 20, // sub atât, alegerea pe antrenare nu are încredere: rămâne regula de bază
+    MIN_PASS_TRADES: 100, // criteriul fix stabilit cu Marian: o variantă „trece” doar cu cel puțin 100 de tranzacții pe lunile de test
   };
 
   // Semnalele pe fiecare lumânare închisă, calculate o singură dată (fără să privească în viitor:
@@ -40,7 +41,7 @@
   // (în aceeași lumânare stopul e considerat primul), comisioane, slippage și funding.
   function simulate(sym, candles, sig, opt) {
     const trades = [];
-    let pos = null, invalid = 0;
+    let pos = null, invalid = 0, unfilled = 0;
     for (let i = 0; i < candles.length; i++) {
       const c = candles[i];
       if (pos) {
@@ -51,10 +52,11 @@
       if (!pos && sig[i] && i + 1 < candles.length && candles[i + 1].time - c.time === opt.ms) {
         const side = sig[i].side || sig[i], sc = sig[i].candle || c;
         const np = Pilot.openReal(sym, side, sc, candles[i + 1], opt.leverage, opt.margin, opt.costs, opt.cfg);
-        if (np) { if (opt.variant) np.variant = opt.variant; pos = np; } else invalid++;
+        if (np && np.unfilled) unfilled++;
+        else if (np) { if (opt.variant) np.variant = opt.variant; pos = np; } else invalid++;
       }
     }
-    return { trades, invalid, openAtEnd: pos ? 1 : 0 };
+    return { trades, invalid, unfilled, openAtEnd: pos ? 1 : 0 };
   }
 
   // ---------- variantele din Etapa 4 ----------
@@ -91,6 +93,9 @@
     { id: 'E', name: 'Stop mai strâns', what: 'stop la 0,5% dincolo de lumânarea semnalului în loc de 1%', cfg: { stopBuffer: 0.005 } },
     { id: 'F', name: 'Trend mai strict', what: 'EMA200 trebuie să urce (LONG) sau să coboare (SHORT) față de acum 24 de lumânări', filter: 'slope' },
     { id: 'G', name: 'Interval 4h', what: 'aceleași reguli pe lumânări de 4h în loc de 1h (ieșirile verificate tot pe 1h)', tf4h: true },
+    // Variante cerute de Marian după primul test real (30.12.2026):
+    { id: 'H', name: '4h + volatilitate', what: 'combinația G + A: lumânări de 4h și intrare doar cu ATR14 peste mediana ultimelor 200 de lumânări de 4h (două schimbări, aprobată de Marian)', tf4h: true, filter: 'vol', combo: true },
+    { id: 'I', name: 'Intrare cu ordin limită', what: 'ordin limită la prețul de închidere al semnalului, valabil o lumânare: comision maker 0,02%, fără slippage; dacă prețul nu trece prin el, nu se intră', cfg: { limitEntry: true } },
   ];
   // Păstrează doar semnalele de bază care trec filtrul variantei (filtrul vede tot doar lumânările până la i).
   function filterSignals(candles, base, ms, fn) {
@@ -109,15 +114,18 @@
     return out;
   }
   // Semnalele de 4h puse pe ultima oră a lumânării de 4h: intrarea e la deschiderea orei următoare (= deschiderea 4h următoare).
-  function signals4h(candles) {
-    const c4 = to4h(candles), s4 = signals(c4, 4 * HOUR), out = new Array(candles.length).fill(null);
+  function signals4h(candles, fn) {
+    const c4 = to4h(candles);
+    let s4 = signals(c4, 4 * HOUR);
+    if (fn) s4 = filterSignals(c4, s4, 4 * HOUR, fn);
+    const out = new Array(candles.length).fill(null);
     s4.forEach((side, j) => { if (side) out[c4[j].last] = { side, candle: c4[j] }; });
     return out;
   }
   // Semnalele fiecărui candidat (baza + A–G) pentru o monedă.
   function variantSignals(candles, ms, base) {
     const out = { v5: base };
-    for (const v of VARIANTS) out[v.id] = v.filter ? filterSignals(candles, base, ms, FILTERS[v.filter]) : v.tf4h ? signals4h(candles) : base;
+    for (const v of VARIANTS) out[v.id] = v.tf4h ? signals4h(candles, v.filter && FILTERS[v.filter]) : v.filter ? filterSignals(candles, base, ms, FILTERS[v.filter]) : base;
     return out;
   }
 
@@ -178,7 +186,7 @@
 
   // Fiecare variantă față de bază, pe ACELEAȘI luni de test (fără alegere): câte tranzacții, media în R, net,
   // în câte luni a bătut baza și intervalul Monte Carlo. „Trece” doar dacă media e peste bază ȘI tot intervalul e peste zero.
-  function compare(candidates, baseline, fs) {
+  function compare(candidates, baseline, fs, minN = WF.MIN_PASS_TRADES) {
     const testRows = rows => fs.flatMap(f => inWin(rows, f.testFrom, f.testTo)).sort((a, b) => a.closedAt - b.closedAt);
     const base = testRows(candidates[baseline]), baseR = expR(base);
     const out = {};
@@ -192,7 +200,7 @@
         if (sumUsdt(a) > sumUsdt(b)) beat++;
       }
       out[name] = { n: t.length, expR: e, net: sumUsdt(t), ci, beatMonths: name === baseline ? null : beat, posMonths: pos, monthsWithTrades: withT,
-        passes: name !== baseline && e != null && baseR != null && e > baseR && !!ci && ci.lo > 0 && t.length >= Stats.MIN_SAMPLE };
+        passes: name !== baseline && e != null && baseR != null && e > baseR && !!ci && ci.lo > 0 && t.length >= minN };
     }
     return out;
   }
