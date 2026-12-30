@@ -857,7 +857,7 @@ async function wfFunding(sym, from, until) {
   return WalkForward.fundingMap(rows);
 }
 async function runWalkForward() {
-  if (wfState.running) return;
+  if (wfState.running || oldState.running) return;
   wfState = { running: true, msg: 'Pornesc…', err: null }; render();
   const s = S.settings, until = Math.floor(Date.now() / HOUR) * HOUR, from = until - WF_MONTHS * 30 * WalkForward.DAY;
   // candidații: baza (v5) și variantele A–I (Etapa 4); fiecare schimbă o regulă, în afară de combinația H aprobată de Marian
@@ -931,6 +931,83 @@ async function runWalkForward() {
   } catch (e) { wfState = { running: false, msg: '', err: e.message }; }
   render();
 }
+// ---------- verificarea pe anii vechi (2020 – începutul testului principal) ----------
+// Aceleași strategii, aceleași reguli și același criteriu fix, pe o perioadă pe care n-a văzut-o niciun test de până acum.
+// Perioada se termină exact unde începe istoricul testului principal (36 de luni), deci nu se suprapune cu el.
+// Nimic nu se ajustează după rezultatul de aici: e doar confirmarea (sau infirmarea) celor văzute pe ultimii 3 ani.
+const OLD_KEY = 'pilot-crypto-wf-old', OLD_FROM = Date.UTC(2020, 0, 1);
+let oldState = { running: false, msg: '', err: null };
+let oldResult = (() => { try { return JSON.parse(localStorage.getItem(OLD_KEY)); } catch (e) { return null; } })();
+async function runOldPeriod() {
+  if (oldState.running || wfState.running) return;
+  oldState = { running: true, msg: 'Pornesc…', err: null }; render();
+  const s = S.settings, until = Math.floor(Date.now() / HOUR) * HOUR - WF_MONTHS * 30 * WalkForward.DAY, from = OLD_FROM;
+  const scen = Object.keys(Pilot.SLIPPAGE), trades = Object.fromEntries(scen.map(k => [k, { v5: [] }]));
+  const stratTrades = {}, stratInfo = {};
+  const info = { coins: [], missing: [], late: {}, first: Infinity, last: 0 };
+  try {
+    const queue = SYMBOLS.map(sym => ({ sym, again: true }));
+    while (queue.length) {
+      const { sym, again } = queue.shift();
+      oldState.msg = `Citesc anii vechi ${sym} (${SYMBOLS.indexOf(sym) + 1}/${SYMBOLS.length})${again ? '' : ', a doua încercare'}…`; render();
+      let K;
+      try { K = await wfHistory(sym, from, until); } catch (e) { K = null; }
+      if (!K) { if (again) queue.push({ sym, again: false }); else info.missing.push(sym); continue; }
+      if (K.length < 24 * 200) { info.missing.push(sym); continue; } // moneda nu exista încă pe Binance în perioada asta
+      if (K[0].time > from + 30 * WalkForward.DAY) info.late[sym] = K[0].time;
+      const fm = await wfFunding(sym, from, until);
+      oldState.msg = `Testez ${sym} pe anii vechi…`; render();
+      await new Promise(r => setTimeout(r, 0));
+      const sig = WalkForward.signals(K, HOUR);
+      for (const k of scen) trades[k].v5.push(...WalkForward.simulate(sym, K, sig, { ms: HOUR, leverage: s.leverage, margin: s.margin, costs: Pilot.costs({ ...s, slip: k }), variant: 'v5', iv: '1h', src: 'Binance (istoric)', funding: (x, t) => fm.has(t) ? fm.get(t) : null }).trades);
+      const fundList = [...fm.entries()].map(([t, r]) => ({ t, r }));
+      for (const tf of Object.keys(Strategies.TF)) {
+        const T = Strategies.TF[tf], ms = T.h * HOUR, bars = Strategies.aggregate(K, T.h);
+        for (const st of Strategies.LIST) {
+          if (st.only && st.only !== tf) continue;
+          const cnt = ((stratInfo[tf] = stratInfo[tf] || {})[st.id] = stratInfo[tf][st.id] || { filtered: 0, kept: 0, events: 0, confirmed: 0 });
+          const ss = st.sig(bars, ms, fundList, cnt);
+          for (const k of scen) {
+            const res = Strategies.simulate(sym, bars, ms, ss, { costs: Pilot.costs({ ...s, slip: k }), leverage: s.leverage, margin: s.margin, id: st.id, iv: tf, funding: (x, t) => fm.has(t) ? fm.get(t) : null });
+            (((stratTrades[k] = stratTrades[k] || {})[tf] = stratTrades[k][tf] || {})[st.id] = stratTrades[k][tf][st.id] || []).push(...res.trades);
+          }
+        }
+      }
+      info.coins.push(sym); info.first = Math.min(info.first, K[0].time); info.last = Math.max(info.last, K[K.length - 1].time + HOUR);
+    }
+    if (!info.coins.length) throw new Error('Nu am putut citi istoricul vechi pentru nicio monedă. Încearcă din nou mai târziu.');
+    const main = Pilot.costs(s).slipName;
+    oldResult = { at: Date.now(), rules: P.RULES_VERSION, leverage: s.leverage, margin: s.margin, main, info, wf: WalkForward.WF, from, until,
+      strat: stratSummary(stratTrades, stratInfo, trades, scen, info, main) };
+    try { localStorage.setItem(OLD_KEY, JSON.stringify(oldResult)); } catch (e) {}
+    oldState = { running: false, msg: '', err: null };
+  } catch (e) { oldState = { running: false, msg: '', err: e.message }; }
+  render();
+}
+function oldPanel() {
+  const d = t => new Date(t).toLocaleDateString('ro-RO', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const until = Math.floor(Date.now() / HOUR) * HOUR - WF_MONTHS * 30 * WalkForward.DAY;
+  const btn = `<button class="btn ghost" data-act="wfold" ${oldState.running || wfState.running ? 'disabled' : ''}>${oldState.running ? esc(oldState.msg) : oldResult ? 'Refă verificarea pe anii vechi' : 'Verifică pe anii vechi (2020 – ' + new Date(until).getFullYear() + ')'}</button>`;
+  const intro = `<p class="note">Aceleași strategii noi, cu exact aceleași reguli și același criteriu, pe ${d(OLD_FROM)} – ${d(until)}: ani pe care niciun test de până acum nu i-a folosit. Dacă o strategie e bună, trebuie să rămână pe plus și aici. Nu ajustăm nimic după rezultat. Durează mai mult decât testul de sus (citește ~4 ani de istoric).</p>`;
+  const err = oldState.err ? `<p class="note down">${esc(oldState.err)}</p>` : '';
+  if (!oldResult) return intro + err + btn;
+  const R = oldResult, i = R.info, name = id => (Strategies.LIST.find(x => x.id === id) || {}).name || id;
+  // ambele perioade, una lângă alta
+  const N = wfResult && wfResult.strat, rows = [];
+  for (const tf of Object.keys(R.strat)) for (const id of Object.keys(R.strat[tf].cmp[R.main]).filter(x => x !== 'v5')) {
+    const o = R.strat[tf].cmp[R.main][id], n = N && N[tf] && N[tf].cmp[wfResult.main] && N[tf].cmp[wfResult.main][id];
+    const both = n && n.expR > 0 && o.expR > 0 && R.strat[tf].cmp.stresat[id].expR > 0 && N[tf].cmp.stresat[id].expR > 0;
+    rows.push(`<tr><td><b>${esc(name(id))}</b> ${tf === '1d' ? '1 zi' : tf}</td><td class="${cls(n && n.expR)}">${n ? num(n.expR) + ' (' + n.n + ')' : '–'}</td><td class="${cls(o.expR)}">${num(o.expR)} (${o.n})</td><td>${both ? '<b class="up">da</b>' : '<span class="down">nu</span>'}</td></tr>`);
+  }
+  const late = Object.entries(i.late).map(([k, t]) => `${k} de la ${d(t)}`).join(', ');
+  return `${intro}
+    <div class="card" style="padding:6px 10px"><b>Ambele perioade, una lângă alta</b><table class="mini"><tr><th>Strategie</th><th>Ultimii 3 ani: R (n)</th><th>Anii vechi: R (n)</th><th>Pe plus în ambele, și stresat</th></tr>${rows.join('')}</table>
+      <small class="muted">„Pe plus în ambele” e doar o primă privire. Contează verdictul cu criteriul fix de mai jos, pe anii vechi.</small></div>
+    ${stratPanel(R, 'Anii vechi')}
+    <p class="note">Date: Binance, lumânări de 1h, ${d(i.first)} – ${d(i.last)}, monede ${i.coins.join(', ')}${late ? ` (${late}, de când există pe Binance)` : ''}${i.missing.length ? `; fără istoric în perioada asta: ${i.missing.join(', ')}` : ''}. Levier x${R.leverage}, marjă ${R.margin} USDT, reguli de bază ${esc(R.rules)}. Rulat ${time(R.at)}.</p>
+    ${err}${btn}`;
+}
+
 // Strategiile noi: fiecare interval (4h, 1 zi) are ferestrele lui (antrenare 180 / 365 de zile, test 30, pas 30).
 // Baza v5 se măsoară pe aceleași luni de test. Același criteriu fix; în plus, detaliile cerute: long/short, costuri,
 // risc, pe monede, pe ferestre și rezultatul fără cele mai bune 2 tranzacții.
@@ -957,7 +1034,7 @@ function stratSummary(stratTrades, stratInfo, trades, scen, info, main) {
   }
   return out;
 }
-function stratPanel(R) {
+function stratPanel(R, label = 'Strategii noi') {
   if (!R.strat) return '<p class="note">Rezultatul salvat e dinaintea strategiilor noi. Apasă „Refă testul walk-forward”.</p>';
   const name = id => (Strategies.LIST.find(x => x.id === id) || {}).name || id;
   const ci = c => c.ci ? `${num(c.ci.lo)} … ${num(c.ci.hi)}` : '–';
@@ -980,7 +1057,7 @@ function stratPanel(R) {
         <tr><td>Tranzacții pe fiecare lună de test</td><td>${e.perFold.join(' · ')}</td></tr>
         <tr><td>Pe monede</td><td>${coins || '–'}</td></tr></table></details>`;
     }).join('');
-    return `<h3>Strategii noi · ${tf === '1d' ? '1 zi' : tf}</h3>
+    return `<h3>${esc(label)} · ${tf === '1d' ? '1 zi' : tf}</h3>
       <div class="verdict ${pass.length ? 'ok' : ''}"><b>${pass.length ? `${pass.map(name).join(', ')} ${pass.length === 1 ? 'trece' : 'trec'} criteriul fix.` : 'Niciuna nu trece criteriul fix.'}</b><small>${x.nFolds} luni de test (antrenare ${x.trainDays} de zile, test 30, pas 30), de la ${new Date(x.firstTest).toLocaleDateString('ro-RO')}. Baza v5 pe aceleași luni: ${b.n} tranzacții, ${num(b.expR)} R. ${pass.length ? 'Urmează confirmarea pe hârtie, live, câteva săptămâni; decizia despre bani reali e a ta.' : 'Rezultatul e „niciuna nu trece”: nu ajustăm pragurile până apare una pe plus.'}</small></div>
       <div class="card" style="padding:6px 10px"><table class="mini"><tr><th>Strategie</th><th>n</th><th>R medie</th><th>Net</th><th>MC 90% (R)</th><th>Stresat R</th><th></th></tr>${rows}</table>
       <small class="muted">Toate cu ordine de piață (taker) la intrare. Trece doar cu medie peste bază, tot intervalul peste zero, minimum ${R.wf.MIN_PASS_TRADES || 100} de tranzacții și pe plus cu slippage stresat.</small>${det}</div>`;
@@ -1077,7 +1154,7 @@ function renderAuto() {
     ${T.real ? '' : '<p class="note">Experiment 15m: aceleași reguli, statistică separată. Arată dacă intervalul mai scurt merge, dar nu descuie banii reali.</p>'}
     <h3>Poziții deschise · ${T.label}</h3>${openHtml}
     <h3>Istoric</h3>${logHtml ? `<div class="card" style="padding:6px 10px"><table><tr><th></th><th></th><th>Ieșire</th><th>Marjă</th><th>Închis</th></tr>${logHtml}</table></div>` : '<p class="muted">Încă nimic închis.</p>'}
-    ${T.real ? `<h3>Test walk-forward · Etapele 3 și 4</h3>${wfPanel()}` : ''}
+    ${T.real ? `<h3>Test walk-forward · Etapele 3 și 4</h3>${wfPanel()}<h3>Verificare pe anii vechi</h3>${oldPanel()}` : ''}
     <h3>Bani reali</h3>${real}
     <a class="btn gold" href="https://www.pionex.com/" target="_blank" rel="noopener">Deschide Pionex (depuneri și ordine)</a>`;
 }
@@ -1300,6 +1377,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.act === 'refresh') { b.textContent = 'Se actualizează…'; refresh(); }
   if (b.dataset.act === 'export') exportCsv();
   if (b.dataset.act === 'wf') runWalkForward();
+  if (b.dataset.act === 'wfold') runOldPeriod();
   if (b.dataset.act === 'draw') { drawMode = !drawMode; toolbar(); }
   if (b.dataset.act === 'autosr') { autoSR = !autoSR; drawSR(); toolbar(); }
   if (b.dataset.act === 'clearlines') { saveLines([]); drawSR(); }
@@ -1330,7 +1408,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '21';
+var APP_VERSION = '22';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

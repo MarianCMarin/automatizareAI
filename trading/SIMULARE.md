@@ -246,3 +246,7 @@ Codul e în `js/strategies.js`. Rezultatele apar în același test walk-forward,
 ## Corectură în v21
 
 La test, o tranzacție aparține lunii în care s-a **deschis**, chiar dacă se închide după. Înainte trebuia să se și închidă în aceeași lună. Asta tăia tocmai tranzacțiile lungi de trend și strica rezultatul. La antrenare rămâne regula strictă: deschisă și închisă în fereastră, ca alegerea să nu vadă viitorul. Pentru v5 diferența e mică: o poziție ține cel mult 72h înainte de profitul parțial.
+
+## Verificarea pe anii vechi (v22)
+
+Butonul „Verifică pe anii vechi” rulează aceleași strategii noi, cu aceleași reguli și același criteriu fix, pe perioada 1.01.2020 – începutul istoricului folosit de testul principal (acum −36 de luni). Perioada nu se suprapune cu testul principal și n-a fost folosită de niciun test înainte. Monedele care nu existau încă pe Binance intră de când există. Rezultatul apare separat, alături de un tabel cu ambele perioade una lângă alta. Nimic nu se ajustează după acest rezultat: e doar confirmarea sau infirmarea a ce s-a văzut pe ultimii 3 ani.
