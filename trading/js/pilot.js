@@ -154,6 +154,130 @@
     return null;
   }
 
+  // ---------- execuție realistă (modelul „real”, Etapa 1) ----------
+  // Regulile de intrare și de ieșire sunt aceleași ca mai sus; se schimbă doar cum se execută ordinele:
+  // - semnalul se confirmă la închiderea lumânării; intrarea se face la DESCHIDEREA lumânării următoare (ordin de piață);
+  // - ordinele de piață (intrare, stop, timeout) au slippage împotriva ta; stopul are slippage dublu;
+  // - dacă piața deschide dincolo de stop (gap), ieșirea e la prețul de deschidere, nu la nivelul ideal al stopului;
+  // - profitul parțial e ordin limită: se execută exact la țintă, fără slippage;
+  // - comisionul se plătește pe valoarea notională efectiv tranzacționată la intrare și la ieșire;
+  // - funding-ul se aplică la fiecare decontare (00:00, 08:00, 16:00 UTC) cât poziția e deschisă.
+  // Toate valorile sunt fracții din marja alocată. Levierul se aplică o singură dată: notional = marjă × levier.
+  const SLIPPAGE = { optimist: 0.0001, baza: 0.0003, stresat: 0.001 }; // pe fiecare execuție de piață
+  const STOP_SLIP_MULT = 2;
+  const FUNDING_EVERY = 8 * 3600000; // decontări la 00, 08, 16 UTC
+  function costs(settings) {
+    const slipName = SLIPPAGE[settings && settings.slip] != null ? settings.slip : 'baza';
+    return {
+      fee: settings && settings.feeRate != null ? settings.feeRate : P.FEE_PER_SIDE,
+      slipName, slip: SLIPPAGE[slipName], stopMult: STOP_SLIP_MULT,
+      funding8h: settings && settings.funding8h != null ? settings.funding8h : 0.0001,
+    };
+  }
+  const buyFill = (dir, price, s) => price * (1 + dir * s); // intrarea: LONG cumpără, SHORT vinde
+  const sellFill = (dir, price, s) => price * (1 - dir * s); // ieșirea: LONG vinde, SHORT cumpără
+
+  // Deschide poziția: semnal pe lumânarea închisă `sig`, intrare la deschiderea lumânării `next`.
+  // Întoarce null dacă setup-ul e invalidat (prețul de intrare e deja dincolo de stop).
+  function openReal(sym, side, sig, next, leverage, margin, c) {
+    const dir = side === 'LONG' ? 1 : -1;
+    const stop = side === 'LONG' ? sig.low * (1 - P.STOP_BUFFER) : sig.high * (1 + P.STOP_BUFFER);
+    const entryTrigger = next.open, entry = buyFill(dir, entryTrigger, c.slip);
+    if (!(dir * (entry - stop) > 0)) return null;
+    const risk = Math.abs(entry - stop);
+    return {
+      model: 'real', sym, side, leverage, margin, rules: P.RULES_VERSION, costs: c,
+      signalAt: sig.time, signalPrice: sig.close, openedAt: next.time, entryTrigger, entry, stop, risk, initialStop: stop,
+      partialTaken: false, legs: [], funding: 0, fundingN: 0, fundingEst: 0, fundT: next.time,
+      highestClose: entry, lowestClose: entry, checkedFrom: next.time,
+    };
+  }
+  function partialPrice(pos) { return pos.entry + (pos.side === 'LONG' ? 1 : -1) * P.PARTIAL_R * pos.risk; }
+  // O „bucată” închisă: PnL brut din prețurile efective, comisioane pe notional, slippage = brut ideal − brut efectiv.
+  function leg(pos, frac, exitTrigger, exitFill) {
+    const dir = pos.side === 'LONG' ? 1 : -1, L = pos.leverage, c = pos.costs;
+    const gross = frac * dir * (exitFill / pos.entry - 1) * L;
+    const ideal = frac * dir * (exitTrigger / pos.entryTrigger - 1) * L;
+    const fees = c.fee * frac * L * (1 + exitFill / pos.entry);
+    return { frac, exitTrigger, exitFill, gross, fees, slip: ideal - gross };
+  }
+  function remainingFrac(pos) { return pos.partialTaken ? 1 - P.PARTIAL_FRACTION : 1; }
+  // Funding pentru decontările trecute până la momentul t. `live(s)` dă rata publicată de bursă pentru decontarea s,
+  // dacă aplicația a citit-o; altfel se folosește rata presupusă din setări și decontarea e marcată „estimată”.
+  function applyFunding(pos, t, live) {
+    const dir = pos.side === 'LONG' ? 1 : -1;
+    for (let s = Math.floor(pos.fundT / FUNDING_EVERY + 1) * FUNDING_EVERY; s <= t; s += FUNDING_EVERY) {
+      if (s <= pos.openedAt) continue;
+      const lr = typeof live === 'function' ? live(pos.sym, s) : null;
+      const fresh = lr != null;
+      const rate = fresh ? lr : pos.costs.funding8h;
+      pos.funding -= dir * rate * remainingFrac(pos) * pos.leverage; // rată pozitivă: LONG plătește, SHORT primește
+      pos.fundingN++; if (!fresh) pos.fundingEst++;
+    }
+    if (t > pos.fundT) pos.fundT = t;
+  }
+  function closeReal(pos, exitTrigger, exitFill, reason, closedAt, live) {
+    applyFunding(pos, closedAt, live);
+    const legs = pos.legs.concat([leg(pos, remainingFrac(pos), exitTrigger, exitFill)]);
+    const sum = k => legs.reduce((a, l) => a + l[k], 0);
+    const gross = sum('gross'), fees = sum('fees'), slip = sum('slip'), net = gross - fees + pos.funding;
+    return {
+      model: 'real', sym: pos.sym, side: pos.side, leverage: pos.leverage, margin: pos.margin, rules: pos.rules,
+      openedAt: pos.openedAt, closedAt, signalAt: pos.signalAt, signalPrice: pos.signalPrice,
+      entryTrigger: pos.entryTrigger, entry: pos.entry, exitTrigger, exit: exitFill, reason, legs,
+      hours: +((closedAt - pos.openedAt) / 3600000).toFixed(2),
+      gross, fees, slip, funding: pos.funding, fundingN: pos.fundingN, fundingEst: pos.fundingEst,
+      net, netUsdt: net * pos.margin, costs: pos.costs,
+    };
+  }
+  // Ca walk(), cu execuție realistă. Ordinea prudentă rămâne: în aceeași lumânare, stopul înaintea țintei.
+  function walkReal(pos, candles, events, live) {
+    let last = null;
+    const long = pos.side === 'LONG', dir = long ? 1 : -1, c = pos.costs;
+    const stopFill = trig => sellFill(dir, trig, c.slip * c.stopMult);
+    const stopHit = k => {
+      if (long ? k.open <= pos.stop : k.open >= pos.stop) return k.open; // gap dincolo de stop: ieșire la deschidere
+      if (long ? k.low <= pos.stop : k.high >= pos.stop) return pos.stop;
+      return null;
+    };
+    for (const k of candles) {
+      if (k.time < pos.checkedFrom) continue;
+      last = k;
+      applyFunding(pos, k.time, live);
+      const at = k.time;
+      if (!pos.partialTaken) {
+        const t = stopHit(k);
+        if (t != null) return closeReal(pos, t, stopFill(t), t === pos.stop ? 'stop inițial' : 'stop inițial (gap)', at, live);
+        const target = partialPrice(pos);
+        if (long ? k.high >= target : k.low <= target) {
+          pos.legs.push(leg(pos, P.PARTIAL_FRACTION, target, target));
+          pos.partialTaken = true; pos.partialAt = at;
+          pos.stop = pos.entry;
+          pos.highestClose = k.close; pos.lowestClose = k.close;
+          if (events) events.push({ type: 'partial', sym: pos.sym, price: target, at });
+          continue;
+        }
+        if ((at - pos.openedAt) / 3600000 >= P.MAX_HOLD_HOURS) return closeReal(pos, k.close, sellFill(dir, k.close, c.slip), 'timeout 72h', at, live);
+        continue;
+      }
+      const t = stopHit(k);
+      if (t != null) {
+        const why = pos.stop === pos.entry ? 'breakeven' : 'trailing stop';
+        return closeReal(pos, t, stopFill(t), t === pos.stop ? why : why + ' (gap)', at, live);
+      }
+      if (long) { pos.highestClose = Math.max(pos.highestClose, k.close); pos.stop = Math.max(pos.stop, pos.highestClose - P.TRAIL_R_MULTIPLE * pos.risk); }
+      else { pos.lowestClose = Math.min(pos.lowestClose, k.close); pos.stop = Math.min(pos.stop, pos.lowestClose + P.TRAIL_R_MULTIPLE * pos.risk); }
+    }
+    if (last) pos.checkedFrom = last.time;
+    return null;
+  }
+  // Rezultatul pe marjă dacă poziția s-ar închide acum la piață (cu comisioane, slippage și funding-ul de până acum).
+  function markReal(pos, price) {
+    const dir = pos.side === 'LONG' ? 1 : -1;
+    const legs = pos.legs.concat([leg(pos, remainingFrac(pos), price, sellFill(dir, price, pos.costs.slip))]);
+    return legs.reduce((a, l) => a + l.gross - l.fees, 0) + pos.funding;
+  }
+
   // Monte Carlo (bootstrap), ca _bootstrap_mean_ci din daily_report.py: interval de 90% pentru media pe tranzacție.
   function bootstrapCI(rewards) {
     const n = rewards.length;
@@ -170,6 +294,7 @@
     return [means[lo], means[hi]];
   }
 
-  const api = { P, rsi, ema, emaSeries, macd, read, explain, plan, netLeg, openPosition, walk, bootstrapCI };
+  const api = { P, rsi, ema, emaSeries, macd, read, explain, plan, netLeg, openPosition, walk, bootstrapCI,
+    SLIPPAGE, costs, openReal, walkReal, markReal, partialPrice, buyFill, sellFill, FUNDING_EVERY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Pilot = api;
 })(typeof self !== 'undefined' ? self : this);

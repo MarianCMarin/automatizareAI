@@ -19,7 +19,7 @@ const TRACK_IDS = Object.keys(TRACKS);
 // ---------- stare ----------
 const emptyTrack = () => ({ cursor: {}, positions: {}, log: [] });
 const defaults = () => ({
-  settings: { leverage: 5, margin: 100, auto: true, notify: false },
+  settings: { leverage: 5, margin: 100, auto: true, notify: false, feeRate: P.FEE_PER_SIDE, slip: 'baza', funding8h: 0.0001 },
   tracks: { h1: emptyTrack(), m15: emptyTrack() }, startedAt: Date.now(),
   rapid: { cursor: {}, open: {}, log: [] },
 });
@@ -72,10 +72,46 @@ async function klines(sym, iv, n) {
       const rows = src.parse(await r.json()).sort((a, b) => a.time - b.time);
       if (!rows.length) throw new Error(src.name + ' fără date');
       sourceIdx = (sourceIdx + tries) % SOURCES.length; source = src.name;
+      rows.src = src.name;
       return rows;
     } catch (e) { err = e; }
   }
   throw err;
+}
+
+// ---------- funding publicat (referință) ----------
+// Pionex nu oferă în clientul public folosit aici rata de funding pentru futures. Ca referință citim rata publică
+// Binance Futures (premiumIndex, fără cheie). Rata se notează pentru decontarea la care se aplică; dacă aplicația n-a
+// citit-o la timp, simularea folosește rata presupusă din Profil și marchează funding-ul ca „estimat”.
+let fundingAt = 0;
+function fundingRate(sym, s) { const m = S.fundingSeen && S.fundingSeen[sym]; return m && m[s] != null ? m[s] : null; }
+async function refreshFunding(now) {
+  if (now - fundingAt < 5 * 60000) return;
+  fundingAt = now;
+  try {
+    const r = await fetch('https://fapi.binance.com/fapi/v1/premiumIndex', { cache: 'no-store' });
+    if (!r.ok) return;
+    const all = await r.json();
+    S.fundingSeen = S.fundingSeen || {};
+    for (const x of all) {
+      const sym = SYMBOLS.find(s => x.symbol === s + 'USDT'); if (!sym || !x.nextFundingTime) continue;
+      const m = S.fundingSeen[sym] = S.fundingSeen[sym] || {};
+      m[+x.nextFundingTime] = +x.lastFundingRate;
+      Object.keys(m).sort((a, b) => a - b).slice(0, -12).forEach(k => delete m[k]);
+    }
+    S.fundingSrc = { name: 'Binance Futures (referință)', at: now };
+  } catch (e) { /* fără funding live: rămâne rata presupusă */ }
+}
+
+// ---------- calitatea datelor ----------
+// Semnal nou doar pe date complete și proaspete: ultima lumânare închisă trebuie să fie cea de dinainte de acum
+// și nu trebuie să lipsească lumânări în istoricul folosit de indicatori (210 lumânări).
+function dataCheck(closed, T, now) {
+  if (closed.length < 210) return 'prea puțin istoric';
+  const last = closed[closed.length - 1];
+  if (now - (last.time + T.ms) > T.ms + 3 * 60000) return 'ultima lumânare închisă e veche';
+  for (let i = closed.length - 209; i < closed.length; i++) if (closed[i].time - closed[i - 1].time !== T.ms) return 'lipsesc lumânări în istoric';
+  return null;
 }
 
 // ---------- motorul de simulare ----------
@@ -87,10 +123,18 @@ function path(big, fine, from, until) {
   const f = fine.filter(k => k.time >= from && k.time < until);
   return coarse.concat(f);
 }
+// Pozițiile vechi (deschise înainte de modelul realist) se termină după regulile cu care au fost deschise.
+function walkAny(pos, candles, events) { return pos.model === 'real' ? Pilot.walkReal(pos, candles, events, fundingRate) : Pilot.walk(pos, candles, events); }
+function finish(rec, big, tid) {
+  rec.track = tid; rec.src = big.src; rec.iv = TRACKS[tid].iv;
+  rec.recovered = Date.now() - rec.closedAt > 2 * TRACKS[tid].ms; // închisă din istoric, nu în timp real
+  return rec;
+}
 function replay(tid, sym, big, fine, now, events) {
   const T = TRACKS[tid], st = S.tracks[tid];
   const closed = big.filter(k => k.time + T.ms <= now);
   if (closed.length < 210) return;
+  const ok = !dataCheck(closed, T, now);
   if (st.cursor[sym] == null) st.cursor[sym] = closed[closed.length - 1].time; // pornim de acum, fără semnale vechi
   for (let i = 0; i < closed.length; i++) {
     const c = closed[i];
@@ -98,23 +142,27 @@ function replay(tid, sym, big, fine, now, events) {
     const closeTime = c.time + T.ms;
     let pos = st.positions[sym];
     if (pos) {
-      const rec = Pilot.walk(pos, path(big, fine, pos.checkedFrom, closeTime), events);
-      if (rec) { rec.track = tid; st.log.push(rec); delete st.positions[sym]; events.push({ type: 'closed', rec, tid }); pos = null; }
+      const rec = walkAny(pos, path(big, fine, pos.checkedFrom, closeTime), events);
+      if (rec) { st.log.push(finish(rec, big, tid)); delete st.positions[sym]; events.push({ type: 'closed', rec, tid }); pos = null; }
       else pos.checkedFrom = closeTime;
     }
-    if (!pos && S.settings.auto) {
+    if (!pos && S.settings.auto && ok) {
       const r = Pilot.read(closed.slice(0, i + 1).map(k => k.close));
       if (r.side) {
-        const np = Pilot.openPosition(sym, r.side, c, closeTime, S.settings.leverage, S.settings.margin);
-        if (np) { np.track = tid; st.positions[sym] = np; events.push({ type: 'opened', pos: np, tid }); }
+        // Intrarea e la deschiderea lumânării următoare; dacă n-a început încă, reluăm la verificarea următoare.
+        const next = big.find(k => k.time === closeTime);
+        if (!next) break;
+        const np = Pilot.openReal(sym, r.side, c, next, S.settings.leverage, S.settings.margin, Pilot.costs(S.settings));
+        if (np) { np.track = tid; np.src = big.src; np.iv = T.iv; st.positions[sym] = np; events.push({ type: 'opened', pos: np, tid }); }
+        else events.push({ type: 'invalid', sym, side: r.side, tid });
       }
     }
     st.cursor[sym] = c.time;
   }
   const pos = st.positions[sym];
   if (pos) {
-    const rec = Pilot.walk(pos, path(big, fine, pos.checkedFrom, Infinity), events);
-    if (rec) { rec.track = tid; st.log.push(rec); delete st.positions[sym]; events.push({ type: 'closed', rec, tid }); }
+    const rec = walkAny(pos, path(big, fine, pos.checkedFrom, Infinity), events);
+    if (rec) { st.log.push(finish(rec, big, tid)); delete st.positions[sym]; events.push({ type: 'closed', rec, tid }); }
   }
   // Stopul urcă după preț (trailing): anunțăm când s-a mutat cu cel puțin 0,25R față de ultimul anunț.
   const op = st.positions[sym];
@@ -141,9 +189,10 @@ async function refreshOne(tid, sym, now, events) {
   const big = await klines(sym, T.iv, 260);
   const closed = big.filter(k => k.time + T.ms <= now);
   const fine = needsFine(tid, sym, closed) ? await klines(sym, T.fine, 500) : [];
+  const bad = dataCheck(closed, T, now);
   market[tid][sym] = {
-    candles: big, closed, lastClosed: closed[closed.length - 1],
-    read: Pilot.read(closed.map(k => k.close)),
+    candles: big, closed, lastClosed: closed[closed.length - 1], src: big.src, fetchedAt: now, bad,
+    read: bad ? { side: null, missing: true } : Pilot.read(closed.map(k => k.close)),
     price: (fine.length ? fine[fine.length - 1] : big[big.length - 1]).close,
   };
   replay(tid, sym, big, fine, now, events);
@@ -154,6 +203,7 @@ async function refresh() {
   if (busy) return;
   busy = true;
   const now = Date.now(), events = [], errors = [];
+  await refreshFunding(now);
   const jobs = [];
   for (const tid of TRACK_IDS) for (const sym of SYMBOLS) jobs.push([tid, sym]);
   // câte 6 cereri deodată, ca să nu lovim limitele surselor publice
@@ -164,6 +214,7 @@ async function refresh() {
   if (!lastError) lastUpdate = now;
   busy = false;
   save();
+  await Promise.all(Object.keys((S.rapid && S.rapid.open) || {}).map(sym => klines(sym, '1m', 40).then(r => { rapidFine[sym] = r; }).catch(() => {})));
   SYMBOLS.forEach(sym => { try { rapidStep(sym, events); } catch (e) {} });
   save();
   events.forEach(notifyEvent);
@@ -184,6 +235,7 @@ function notifyEvent(e) {
   const tf = e.tid ? ` · ${TRACKS[e.tid].label}` : '';
   if (e.type === 'opened') { const p = e.pos, part = p.entry + (p.side === 'LONG' ? 1 : -1) * P.PARTIAL_R * p.risk;
     notify(`INTRĂ ${DIR[p.side]} ${p.sym} x${p.leverage}${tf}`, `Intrare ${fmt(p.entry)} · stop-loss ${fmt(p.stop)} · închizi jumătate la ${fmt(part)}`); }
+  if (e.type === 'invalid') notify(`SETUP INVALIDAT ${e.sym}`, `Semnal ${DIR[e.side]}, dar prețul de intrare era deja dincolo de stop. Nu intru.`);
   if (e.type === 'partial') notify(`ÎNCHIDE JUMĂTATE ${e.sym}`, `Prețul a atins ${fmt(e.price)}. Închide 50% și mută stop-loss-ul la intrare.`);
   if (e.type === 'stopmove') notify(`MUTĂ STOP-LOSS ${e.pos.sym}`, `Mută stop-loss-ul la ${fmt(e.pos.stop)} (urmărește prețul, profitul rămas e protejat).`);
   if (e.type === 'rapidOpen') { const p = e.pos; notify(`RAPID: INTRĂ ${DIR[p.dir > 0 ? 'LONG' : 'SHORT']} ${p.sym} x${p.leverage}`, `Intrare ${fmt(p.entry)} · țintă ${fmt(p.tp)} · stop-loss ${fmt(p.sl)} · ieși cel târziu la ${new Date(p.openedAt + 15 * 60000).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}`); }
@@ -198,7 +250,7 @@ function actionBoard() {
   if (!open.length && !recent.length) return '';
   const card = ({ p, tid }) => {
     const long = p.side === 'LONG', part = p.entry + (long ? 1 : -1) * P.PARTIAL_R * p.risk;
-    const price = market[tid][p.sym] && market[tid][p.sym].price, live = price ? Pilot.netLeg(p.side, p.entry, price, 1, p.leverage) : null;
+    const price = market[tid][p.sym] && market[tid][p.sym].price, live = price ? unrealized(p, price) : null;
     const todo = !p.partialTaken
       ? `<b>ȚINE poziția.</b> Stop-loss la <b class="neg">${fmt(p.stop)}</b>. Când prețul ajunge la <b class="pos">${fmt(part)}</b>, închizi jumătate.`
       : `<b>Jumătate luată.</b> Stop-loss-ul trebuie să fie la <b>${fmt(p.stop)}</b> ${p.stop === p.entry ? '(la intrare, nu mai poți pierde)' : '(urcă după preț)'}. Restul îl ții până îl atinge.`;
@@ -226,8 +278,15 @@ const COLORS = { BTC: '#f7931a', ETH: '#7b8cff', SOL: '#14f195', XRP: '#c9d1e3',
 const allOpen = () => TRACK_IDS.flatMap(t => Object.values(S.tracks[t].positions));
 const allLog = () => TRACK_IDS.flatMap(t => S.tracks[t].log);
 const WORD = { LONG: 'CUMPĂRĂ', SHORT: 'VINDE' };
+const SLIP_NAME = { optimist: 'Optimist', baza: 'De bază', stresat: 'Stresat' };
+const SLIP_TXT = {
+  optimist: 'Optimist: 0,01% la fiecare ordin de piață, 0,02% la stop.',
+  baza: 'De bază: 0,03% la fiecare ordin de piață, 0,06% la stop.',
+  stresat: 'Stresat: 0,10% la fiecare ordin de piață, 0,20% la stop.',
+};
 
 function unrealized(pos, price) {
+  if (pos.model === 'real') return Pilot.markReal(pos, price);
   const remaining = pos.partialTaken ? 1 - P.PARTIAL_FRACTION : 1;
   return pos.realizedNet + Pilot.netLeg(pos.side, pos.entry, price, remaining, pos.leverage);
 }
@@ -235,12 +294,16 @@ function unrealized(pos, price) {
 // Statistica pe regulile curente: randamentul fiecărei tranzacții adus la 1x (comisioanele incluse),
 // ca tranzacțiile x2 și x5 să se poată pune în aceeași socoteală.
 function stats(tid = 'h1') {
-  const rows = S.tracks[tid].log.filter(r => r.rules === P.RULES_VERSION);
+  // Doar tranzacțiile simulate cu execuție realistă (intrare la deschiderea următoare, comisioane pe notional,
+  // slippage, funding). Cele vechi rămân în istoric, dar nu intră în verdict.
+  const rows = S.tracks[tid].log.filter(r => r.rules === P.RULES_VERSION && r.model === 'real');
   const unlev = rows.map(r => r.net / r.leverage);
   const ci = Pilot.bootstrapCI(unlev);
   const wins = rows.filter(r => r.net > 0).length;
   const usdt = rows.reduce((a, r) => a + r.net * r.margin, 0);
-  return { rows, n: rows.length, wins, usdt, ci, ready: !!(ci && ci[0] > 0) };
+  const old = S.tracks[tid].log.length - rows.length;
+  const sum = k => rows.reduce((a, r) => a + (r[k] || 0) * r.margin, 0);
+  return { rows, n: rows.length, wins, usdt, ci, ready: !!(ci && ci[0] > 0), old, gross: sum('gross'), fees: sum('fees'), slip: sum('slip'), funding: sum('funding') };
 }
 
 // ---------- cele 8 citiri ----------
@@ -335,6 +398,7 @@ function planBox(side, candle) {
   return `<div class="plan">
     <div class="grid3"><div><small>Intrare</small><b>${fmt(p.entry)}</b></div><div><small>Stop</small><b class="down">${fmt(p.stop)}</b></div><div><small>Parțial 0.75R</small><b class="up">${fmt(p.partial)}</b></div></div>
     <table><tr><th>Levier</th><th>Pierdere la stop (marjă)</th><th>Lichidare ≈</th></tr>${rows}</table>
+    <small class="muted">Prețul de mai sus e închiderea lumânării de semnal. În simulare, intrarea se face la deschiderea lumânării următoare, cu slippage, deci poate diferi puțin. Pierderea la stop nu include slippage și funding.</small>
   </div>`;
 }
 
@@ -344,7 +408,20 @@ const ORB = {
   WAIT: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
 };
 
+// Sursa, prospețimea și intervalul datelor din care vine semnalul.
+function dataLine(m, T) {
+  const age = Date.now() - (m.fetchedAt || 0);
+  const state = m.bad ? 'DATE INSUFICIENTE' : age < 3 * 60000 ? 'live' : 'întârziat';
+  return `Date: ${esc(m.src || '–')} · actualizat ${m.fetchedAt ? new Date(m.fetchedAt).toLocaleTimeString('ro-RO') : '–'} · lumânări ${T.label} închise · ${state}${m.bad ? ' (' + esc(m.bad) + ')' : ''}`;
+}
 function hero(tid, sym) {
+  if (market[tid][sym].bad) {
+    const T = TRACKS[tid], m = market[tid][sym];
+    return `<div class="hero wait"><div class="row1"><div class="orb">${ORB.WAIT}</div>
+      <div><div class="word" style="font-size:24px">DATE INSUFICIENTE — AȘTEAPTĂ</div><div class="sub">${esc(sym)}/USDT · ${T.label}</div></div></div>
+      <div class="why">Nu emit semnal nou pe date incomplete sau vechi: ${esc(m.bad)}. Reîncerc la următoarea actualizare.</div>
+      <div class="dataline">${dataLine(m, T)}</div></div>`;
+  }
   const T = TRACKS[tid], m = market[tid][sym], r = m.read, x = readings(m, tid), side = r.side;
   const kind = side ? side.toLowerCase() : 'wait';
   const label = x.agree >= 7 ? 'puternic' : x.agree >= 5 ? 'mediu' : 'slab';
@@ -367,6 +444,7 @@ function hero(tid, sym) {
       <div class="segbar">${Array.from({ length: 8 }, (_, i) => `<i class="${i < x.agree ? 'on' : ''}"></i>`).join('')}</div></div>
     ${action ? `<div class="action">${action}</div>` : ''}
     ${side ? planBox(side, m.lastClosed) : ''}
+    <div class="dataline">${dataLine(m, T)}</div>
   </div>`;
 }
 
@@ -392,7 +470,7 @@ function entryBoard() {
   const live = [];
   for (const tid of TRACK_IDS) for (const sym of SYMBOLS) {
     const m = market[tid][sym];
-    if (m && m.read.side) live.push({ tid, sym, m, p: Pilot.plan(m.read.side, m.lastClosed, S.settings.leverage) });
+    if (m && !m.bad && m.read.side) live.push({ tid, sym, m, p: Pilot.plan(m.read.side, m.lastClosed, S.settings.leverage) });
   }
   live.sort((a, b) => (a.tid === 'h1' ? 0 : 1) - (b.tid === 'h1' ? 0 : 1));
   const loaded = SYMBOLS.filter(s => market.h1[s]).length;
@@ -454,10 +532,12 @@ function macdHist(c) {
   const sg = Pilot.emaSeries(m.slice(m0), 9);
   return c.map((_, i) => i - m0 >= 8 ? m[i] - sg[i - m0 - 8] : null);
 }
-// ---------- modul Rapid: 15 minute într-o poziție ----------
-// Intrare la închiderea lumânării de 15m cu direcție clară (5 din 6 voturi). Ieșire în lumânarea următoare:
-// țintă de profit și stop-loss la 0,6 × ATR14 de 15m de preț; dacă nu se atinge niciunul, ieșire la închidere (15 min).
-// Dacă lumânarea atinge și ținta, și stopul, presupunem stopul (prudent). Comisioanele sunt incluse.
+// ---------- modul Rapid: 15 minute într-o poziție (EXPERIMENT) ----------
+// Semnal la închiderea lumânării de 15m cu direcție clară (5 din 6 voturi). Intrare la deschiderea lumânării următoare
+// (ordin de piață, cu slippage). Țintă (ordin limită) și stop-loss (ordin de piață, slippage dublu) la 0,6 × ATR14 de 15m
+// de prețul de intrare. Ieșire în cel mult 15 minute: țintă, stop sau la închiderea lumânării (ordin de piață).
+// Ordinea în lumânare se citește din lumânările de 1 minut când le avem; altfel presupunem stopul întâi (prudent).
+// Dacă lumânarea deschide dincolo de stop, ieșirea e la deschidere. Comisioanele sunt pe notional, la intrare și ieșire.
 const RAPID_K = 0.6;
 function atrSeries(k, p = 14) {
   const out = new Array(k.length).fill(null); let a = null;
@@ -467,16 +547,29 @@ function atrSeries(k, p = 14) {
   }
   return out;
 }
-function rapidPlan(k15, i, dir, atr) {
-  const entry = k15[i].close, d = RAPID_K * atr[i];
-  return { entry, tp: entry + dir * d, sl: entry - dir * d, dir };
+function rapidPlan(next, dir, atrVal, c) {
+  const entryTrigger = next.open, entry = Pilot.buyFill(dir, entryTrigger, c.slip), d = RAPID_K * atrVal;
+  return { entryTrigger, entry, tp: entry + dir * d, sl: entry - dir * d, dir, costs: c, entryAt: next.time };
 }
-function rapidExit(pl, next, L) {
-  const hitSL = pl.dir > 0 ? next.low <= pl.sl : next.high >= pl.sl;
-  const hitTP = pl.dir > 0 ? next.high >= pl.tp : next.low <= pl.tp;
-  const exit = hitSL ? pl.sl : hitTP ? pl.tp : next.close;
-  const reason = hitSL ? 'stop-loss' : hitTP ? 'țintă atinsă' : 'timp expirat (15 min)';
-  return { exit, reason, net: pl.dir * (exit / pl.entry - 1) * L - 2 * CMP_FEE * L };
+// bars = lumânările de 1m din fereastra de 15 minute (ordinea exactă) sau [lumânarea de 15m] (ordine necunoscută).
+function rapidExit(pl, bars, L) {
+  const dir = pl.dir, c = pl.costs || Pilot.costs(null);
+  let trig = null, fill, reason;
+  for (const k of bars) {
+    if (dir > 0 ? k.open <= pl.sl : k.open >= pl.sl) { trig = k.open; reason = 'stop-loss (gap)'; break; }
+    if (dir > 0 ? k.low <= pl.sl : k.high >= pl.sl) { trig = pl.sl; reason = 'stop-loss'; break; }
+    if (dir > 0 ? k.high >= pl.tp : k.low <= pl.tp) { trig = pl.tp; fill = pl.tp; reason = 'țintă atinsă'; break; }
+  }
+  if (trig == null) { trig = bars[bars.length - 1].close; fill = Pilot.sellFill(dir, trig, c.slip); reason = 'timp expirat (15 min)'; }
+  else if (fill == null) fill = Pilot.sellFill(dir, trig, c.slip * c.stopMult);
+  const gross = dir * (fill / pl.entry - 1) * L;
+  const fees = c.fee * L * (1 + fill / pl.entry);
+  const slip = dir * (trig / pl.entryTrigger - 1) * L - gross;
+  return { exitTrigger: trig, exit: fill, reason, gross, fees, slip, net: gross - fees, precise: bars.length > 1 };
+}
+function rapidMark(p, price) {
+  const c = p.costs || Pilot.costs(null), fill = Pilot.sellFill(p.dir, price, c.slip);
+  return p.dir * (fill / p.entry - 1) * p.leverage - c.fee * p.leverage * (1 + fill / p.entry);
 }
 function compassSeries(sym) {
   const a = market.m15[sym], b = market.h1[sym];
@@ -496,34 +589,40 @@ function compassSeries(sym) {
 }
 function compass(sym) {
   const cs = compassSeries(sym); if (!cs) return null;
-  const { k15, atr, at } = cs, L = S.settings.leverage, hist = [];
+  const { k15, atr, at } = cs, L = S.settings.leverage, c = Pilot.costs(S.settings), hist = [];
   let last = null;
   for (let i = 60; i < k15.length; i++) {
     const x = at(i); if (!x) continue;
     if (i === k15.length - 1) { last = { ...x, time: k15[i].time, price: k15[i].close }; break; }
-    if (x.dir) { const t = rapidExit(rapidPlan(k15, i, x.dir, atr), k15[i + 1], L); hist.push({ dir: x.dir, hit: t.net > 0, net: t.net }); }
+    if (x.dir) { const t = rapidExit(rapidPlan(k15[i + 1], x.dir, atr[i], c), [k15[i + 1]], L); hist.push({ dir: x.dir, hit: t.net > 0, net: t.net }); }
   }
   return last && { ...last, hist, sr: srLevels(k15) };
 }
 // Simularea live a modului Rapid, pe lumânările de 15m închise, de la prima deschidere încoace.
+const rapidFine = {}; // simbol -> lumânări de 1m, cerute doar pentru pozițiile Rapid deschise
 function rapidStep(sym, events) {
   if (!S.rapid) S.rapid = { cursor: {}, open: {}, log: [] };
   const R = S.rapid, cs = compassSeries(sym); if (!cs) return;
-  const { k15, atr, at } = cs, L = S.settings.leverage;
+  const { k15, atr, at } = cs, L = S.settings.leverage, all = market.m15[sym].candles, bad = market.m15[sym].bad;
   if (R.cursor[sym] == null) { R.cursor[sym] = k15[k15.length - 1].time; return; }
   for (let i = 1; i < k15.length; i++) {
     if (k15[i].time <= R.cursor[sym]) continue;
     const op = R.open[sym];
-    if (op && op.candle === k15[i - 1].time) {
-      const t = rapidExit(op, k15[i], op.leverage);
-      const rec = { sym, side: op.dir > 0 ? 'LONG' : 'SHORT', leverage: op.leverage, margin: op.margin, openedAt: op.openedAt, closedAt: k15[i].time + 15 * 60000, entry: op.entry, exit: t.exit, reason: t.reason, net: t.net };
-      R.log.push(rec); delete R.open[sym]; if (Date.now() - rec.closedAt < 20 * 60000) events.push({ type: 'rapidClose', rec });
-    } else if (op) delete R.open[sym]; // a stat prea mult închisă: o scoatem fără rezultat inventat
+    if (op && op.model === 'real' && op.entryAt === k15[i].time) {
+      const win = (rapidFine[sym] || []).filter(k => k.time >= op.entryAt && k.time < op.entryAt + 15 * 60000);
+      const t = rapidExit(op, win.length === 15 ? win : [k15[i]], op.leverage);
+      const rec = { model: 'real', sym, side: op.dir > 0 ? 'LONG' : 'SHORT', leverage: op.leverage, margin: op.margin, openedAt: op.entryAt, closedAt: k15[i].time + 15 * 60000,
+        signalAt: op.signalAt, entryTrigger: op.entryTrigger, entry: op.entry, ...t, netUsdt: t.net * op.margin, costs: op.costs, src: market.m15[sym].src, iv: '15m',
+        recovered: Date.now() - (k15[i].time + 15 * 60000) > 20 * 60000 };
+      R.log.push(rec); delete R.open[sym]; if (!rec.recovered) events.push({ type: 'rapidClose', rec });
+    } else if (op && (op.model !== 'real' || op.entryAt < k15[i].time)) delete R.open[sym]; // poziție din versiunea veche sau ratată: fără rezultat inventat
     const x = at(i);
-    if (x && x.dir && !R.open[sym]) {
-      const pl = rapidPlan(k15, i, x.dir, atr);
-      R.open[sym] = { ...pl, sym, candle: k15[i].time, openedAt: k15[i].time + 15 * 60000, leverage: L, margin: S.settings.margin };
-      if (Date.now() - R.open[sym].openedAt < 15 * 60000) events.push({ type: 'rapidOpen', pos: R.open[sym] });
+    if (x && x.dir && !R.open[sym] && !bad) {
+      const next = all.find(k => k.time === k15[i].time + 15 * 60000);
+      if (!next) break; // intrarea e la deschiderea lumânării următoare: reluăm când începe
+      const pl = rapidPlan(next, x.dir, atr[i], Pilot.costs(S.settings));
+      R.open[sym] = { ...pl, model: 'real', sym, signalAt: k15[i].time, openedAt: next.time, leverage: L, margin: S.settings.margin };
+      if (Date.now() - next.time < 15 * 60000) events.push({ type: 'rapidOpen', pos: R.open[sym] });
     }
     R.cursor[sym] = k15[i].time;
   }
@@ -542,18 +641,19 @@ function compassNotify(sym, x) {
   if (!first) notify(`${sym}: ${x.dir > 0 ? 'SUS ⬆' : 'JOS ⬇'} în următoarele 15 min`, `${Math.abs(x.score)} din 6 semnale de trend de acord · preț ${fmt(x.price)}`);
 }
 function rapidBoard() {
-  const R = S.rapid || { open: {}, log: [] }, open = Object.values(R.open), log = R.log;
+  const R = S.rapid || { open: {}, log: [] }, open = Object.values(R.open).filter(p => p.model === 'real'), log = R.log.filter(r => r.model === 'real');
   const wins = log.filter(r => r.net > 0).length, sum = log.reduce((a, r) => a + r.net, 0);
   const card = p => {
     const long = p.dir > 0, price = market.m15[p.sym] && market.m15[p.sym].price, end = p.openedAt + 15 * 60000;
-    const live = price ? p.dir * (price / p.entry - 1) * p.leverage - 2 * CMP_FEE * p.leverage : null;
+    const live = price ? rapidMark(p, price) : null;
     return `<div class="entry ${long ? 'long' : 'short'} act">
       <div class="eh"><b>${long ? '⬆' : '⬇'} ${DIR[long ? 'LONG' : 'SHORT']} ${p.sym} x${p.leverage}</b><span class="tag">ieși în <b class="cdnum" data-at="${end}" data-ms="${15 * 60000}">--:--</b></span></div>
       <div class="ep"><span>Intrare<br><b>${fmt(p.entry)}</b></span><span>Țintă<br><b class="pos">${fmt(p.tp)}</b></span><span>Stop-loss<br><b class="neg">${fmt(p.sl)}</b></span><span>Acum<br><b class="${live >= 0 ? 'pos' : 'neg'}">${live == null ? '–' : pct(live)}</b></span></div>
       <p class="todo">Pui ținta și stop-loss-ul în Pionex. Dacă nu se atinge niciunul, <b>ieși la ${new Date(end).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}</b>.</p></div>`;
   };
   const last = log.slice(-3).reverse().map(r => `<div class="exit"><b>IEȘIT ${r.side === 'LONG' ? '⬆' : '⬇'} ${r.sym}</b> la ${fmt(r.exit)} · ${esc(r.reason)} · <b class="${r.net >= 0 ? 'pos' : 'neg'}">${pct(r.net)}</b> <small class="muted">${ago(r.closedAt)}</small></div>`).join('');
-  return `<div class="rapid"><h4>⚡ Mod Rapid · 15 min într-o poziție · pe hârtie</h4>
+  return `<div class="rapid"><h4>⚡ Mod Rapid · EXPERIMENT · 15 min într-o poziție · pe hârtie</h4>
+    <p class="muted">Direcția pe 15 minute a ghicit ~50% pe telefonul tău: nu e un avantaj demonstrat. Rezultatele includ comisioane și slippage (${esc(SLIP_NAME[Pilot.costs(S.settings).slipName])}).</p>
     ${open.length ? open.map(card).join('') : '<p class="muted">Nicio poziție Rapid deschisă. Se deschide singură la următoarea direcție clară (SUS sau JOS mai jos).</p>'}
     ${last ? `<div class="exits">${last}</div>` : ''}
     <div class="tiles3"><div><small>Tranzacții live</small><b>${log.length}</b></div><div><small>Pe plus</small><b>${log.length ? Math.round(wins / log.length * 100) + '%' : '–'}</b></div><div><small>Rezultat</small><b class="${sum >= 0 ? 'pos' : 'neg'}">${log.length ? pct(sum) : '–'}</b></div></div>
@@ -579,7 +679,7 @@ function renderCompass() {
     </div>`;
   };
   const verdict = !st ? 'Încă nu sunt destule semnale în istoric ca să știm cum iese.'
-    : `<b>Test pe ultimele ~2,5 zile</b>, cu regula Rapid (intrare la semnal, ieșire în cel mult 15 min la țintă, stop sau timp): <b>${st.n}</b> tranzacții, <b>${Math.round(st.hit * 100)}%</b> pe plus după comisioane,
+    : `<b>Test pe ultimele ~2,5 zile</b>, cu regula Rapid (intrare la deschiderea lumânării următoare, ieșire în cel mult 15 min la țintă, stop sau timp; comisioane și slippage incluse; ordinea în lumânare nu se cunoaște, deci stopul e considerat primul): <b>${st.n}</b> tranzacții, <b>${Math.round(st.hit * 100)}%</b> pe plus după comisioane,
        în medie <b class="${st.avg >= 0 ? 'pos' : 'neg'}">${st.avg >= 0 ? '+' : ''}${(st.avg * 100).toFixed(2)}%</b> din marjă pe tranzacție la x${S.settings.leverage}.
        ${st.avg < 0 ? '<br><b>Iese pe minus după comisioane: nu pune bani pe ea.</b>' : st.n < 100 ? '<br>Iese pe plus, dar sunt prea puține tranzacții ca să fie sigur.' : '<br>Iese pe plus pe istoric; urmărește și rezultatul live de mai sus.'}`;
   return `<div class="card compass">
@@ -642,12 +742,12 @@ function verdict(st) {
   if (st.n < P.MIN_TRADES_VERDICT) return `<div class="verdict"><b>Verdict: încă nu se poate spune</b><div class="bar"><i style="width:${st.n / P.MIN_TRADES_VERDICT * 100}%"></i></div><small>${st.n} din ${P.MIN_TRADES_VERDICT} tranzacții minime pentru testul Monte Carlo (ținta de încredere: ${P.TARGET_TRADES}).</small></div>`;
   const [lo, hi] = st.ci;
   return st.ready
-    ? `<div class="verdict ok"><b>Avantaj confirmat (Monte Carlo 90%, cu comisioane)</b><small>${pct(lo * L)} … ${pct(hi * L)} pe tranzacție la x${L}. ${st.n < P.TARGET_TRADES ? `Încă sub ținta de ${P.TARGET_TRADES} tranzacții.` : ''}</small></div>`
+    ? `<div class="verdict ok"><b>Intervalul Monte Carlo e peste zero (informativ, nu e dovadă de profit)</b><small>${pct(lo * L)} … ${pct(hi * L)} pe tranzacție la x${L}. ${st.n < P.TARGET_TRADES ? `Încă sub ținta de ${P.TARGET_TRADES} tranzacții.` : ''}</small></div>`
     : `<div class="verdict"><b>Încă nu e sigur că nu e noroc</b><small>Interval 90%: ${pct(lo * L)} … ${pct(hi * L)} pe tranzacție la x${L}. Zero e încă în interval.</small></div>`;
 }
 
 function renderAuto() {
-  const T = TRACKS[autoTid], st = stats(autoTid), gate = stats('h1'), s = S.settings;
+  const T = TRACKS[autoTid], st = stats(autoTid), s = S.settings;
   const open = Object.values(S.tracks[autoTid].positions);
   const openHtml = open.length ? open.map(pos => {
     const mm = market[autoTid][pos.sym], price = mm ? mm.price : pos.entry;
@@ -659,18 +759,18 @@ function renderAuto() {
       <div class="grid3" style="margin-top:10px"><div><small>Intrare</small><b>${fmt(pos.entry)}</b></div><div><small>Acum</small><b>${fmt(price)}</b></div><div><small>Stop</small><b>${fmt(pos.stop)}</b></div></div>
       <small class="muted">${pos.partialTaken ? 'Parțial luat · stop la breakeven/trailing' : 'Aștept profitul parțial la ' + fmt(pos.entry + (pos.side === 'LONG' ? 1 : -1) * P.PARTIAL_R * pos.risk)} · ${time(pos.openedAt)} · ${usd(u * pos.margin)}</small></div>`;
   }).join('') : '<p class="muted">Nicio poziție deschisă. Se deschide singură la următorul semnal.</p>';
-  const logHtml = st.rows.slice().reverse().slice(0, 50).map(r =>
-    `<tr><td>${r.sym}</td><td class="${r.side === 'LONG' ? 'up' : 'down'}">${r.side === 'LONG' ? 'CUMP' : 'VINDE'} x${r.leverage}</td><td>${esc(r.reason)}</td><td class="${cls(r.net)}">${pct(r.net, 1)}</td><td>${time(r.closedAt)}</td></tr>`).join('');
+  const allRows = S.tracks[autoTid].log.filter(r => r.rules === P.RULES_VERSION);
+  const logHtml = allRows.slice().reverse().slice(0, 50).map(r => {
+    const main = `<tr><td>${r.sym}</td><td class="${r.side === 'LONG' ? 'up' : 'down'}">${r.side === 'LONG' ? 'CUMP' : 'VINDE'} x${r.leverage}</td><td>${esc(r.reason)}</td><td class="${cls(r.net)}">${pct(r.net, 1)}</td><td>${time(r.closedAt)}</td></tr>`;
+    const det = r.model === 'real'
+      ? `brut ${usd(r.gross * r.margin)} · comision ${usd(-r.fees * r.margin)} · slippage ${usd(-r.slip * r.margin)} · funding ${usd(r.funding * r.margin)}${r.fundingN ? ` (${r.fundingN} decontări${r.fundingEst ? ', ' + r.fundingEst + ' estimate' : ''})` : ''} · <b>net ${usd(r.netUsdt)}</b><br>semnal ${fmt(r.signalPrice)} → intrare ${fmt(r.entry)} · ieșire ${fmt(r.exitTrigger)} → ${fmt(r.exit)} · ${esc(r.src || '–')} ${esc(r.iv || '')}${r.recovered ? ' · recuperat din istoric' : ''}`
+      : 'model vechi: intrare la închiderea semnalului, fără slippage și funding · nu intră în statistică';
+    return main + `<tr class="det"><td colspan="5">${det}</td></tr>`;
+  }).join('');
   const signals = SYMBOLS.filter(x => market.h1[x] && market.h1[x].read.side);
-  const real = !gate.ready
-    ? `<div class="card lock"><div class="big">🔒</div><h2>Bani reali: încuiat</h2>
-        <p>Regula proiectului tău: bani reali doar când auto-trade-ul pe hârtie arată avantaj confirmat de Monte Carlo, după comisioane, pe minimum ${P.MIN_TRADES_VERDICT} tranzacții pe pista de 1h. Atunci se descuie singur. Experimentul de 15m nu descuie niciodată.</p></div>`
-    : `<div class="verdict ok"><b>Pragul e atins.</b><small>Începi cu o sumă mică și plafonată, ca la testul de 10 USDT pe XRP.</small></div>` +
-      (signals.length ? signals.map(sym => {
-        const m = market.h1[sym], p = Pilot.plan(m.read.side, m.lastClosed, s.leverage);
-        const ticket = `${sym}USDT perpetual ${WORD[p.side]} x${s.leverage}\nIntrare ~${fmt(p.entry)}\nStop-loss ${fmt(p.stop)}\nProfit parțial 50% la ${fmt(p.partial)}, apoi stop la intrare`;
-        return `<div class="card"><pre>${esc(ticket)}</pre><button class="btn" data-copy="${esc(ticket)}">Copiază ordinul</button></div>`;
-      }).join('') : '<p class="muted">Niciun semnal acum. Aștept următorul.</p>');
+  // Poarta e doar informativă: nicio cifră din simulare nu deblochează bani reali sau ordine automate.
+  const real = `<div class="card lock"><div class="big">🔒</div><h2>Bani reali: încuiat</h2>
+      <p>Aplicația rămâne în simulare. Testul Monte Carlo de mai sus e doar informativ și nu deblochează nimic: decizia despre bani reali e a ta, după o validare pe date noi, nevăzute.</p></div>`;
   $('#auto').innerHTML = `
     <div class="card">
       <div class="switch" style="padding-top:0"><span><b>Auto-trade pe hârtie</b><small>Intră și iese singur la fiecare semnal, pe prețuri reale.</small></span><input id="autoSw" type="checkbox" ${s.auto ? 'checked' : ''}></div>
@@ -683,6 +783,8 @@ function renderAuto() {
       <div><small>Câștigătoare</small><b>${st.n ? Math.round(st.wins / st.n * 100) + '%' : '–'}</b></div>
       <div><small>Rezultat</small><b class="${cls(st.usdt)}">${st.n ? usd(st.usdt) : '–'}</b></div>
     </div>
+    ${st.n ? `<p class="note">Costuri pe ${st.n} tranzacții: brut ${usd(st.gross)} · comisioane ${usd(-st.fees)} · slippage ${usd(-st.slip)} · funding ${usd(st.funding)}. Scenariu: ${esc(SLIP_TXT[Pilot.costs(s).slipName])}</p>` : ''}
+    ${st.old ? `<p class="note">${st.old} tranzacții mai vechi au fost simulate fără slippage și funding: rămân în istoric, dar nu intră în statistică.</p>` : ''}
     ${verdict(st)}
     ${T.real ? '' : '<p class="note">Experiment 15m: aceleași reguli, statistică separată. Arată dacă intervalul mai scurt merge, dar nu descuie banii reali.</p>'}
     <h3>Poziții deschise · ${T.label}</h3>${openHtml}
@@ -697,11 +799,21 @@ function renderProfil() {
     <div class="card">
       <label class="f" style="margin-top:0">Marjă virtuală pe tranzacție (USDT)</label>
       <input id="margin" type="number" min="10" step="10" value="${s.margin}">
+      <label class="f">Comision pe execuție (%, din valoarea notională)</label>
+      <input id="feeRate" type="number" min="0" max="0.5" step="0.005" value="${+(Pilot.costs(s).fee * 100).toFixed(4)}">
+      <small class="muted">Implicit 0,05% (presupunere). Verifică rata din contul tău Pionex pentru futures și pune-o aici.</small>
+      <label class="f">Slippage (scenariu)</label>
+      <div class="seg" style="margin:0">${Object.keys(Pilot.SLIPPAGE).map(k => `<button data-slip="${k}" class="${Pilot.costs(s).slipName === k ? 'on' : ''}">${SLIP_NAME[k]}</button>`).join('')}</div>
+      <small class="muted">${esc(SLIP_TXT[Pilot.costs(s).slipName])}</small>
+      <label class="f">Funding presupus (% la 8 ore)</label>
+      <input id="funding8h" type="number" step="0.001" value="${+(Pilot.costs(s).funding8h * 100).toFixed(4)}">
+      <small class="muted">Folosit doar când nu am rata publicată pentru decontarea respectivă. ${S.fundingSrc ? `Ultima rată citită: ${esc(S.fundingSrc.name)}, ${time(S.fundingSrc.at)}.` : 'Încă nicio rată citită.'}</small>
       <div class="switch"><span><b>Notificări</b><small>La semnale, profit parțial și închideri, cât timp aplicația e deschisă sau în fundal.</small></span><input id="notif" type="checkbox" ${s.notify ? 'checked' : ''}></div>
       <button class="btn ghost" data-act="export">Exportă istoricul (CSV)</button>
       <button class="btn ghost danger" data-act="reset">Șterge simularea</button>
     </div>
-    <div class="note"><b>Reguli:</b> ${P.RULES_VERSION}. Levier maxim x5: la x5, o mișcare de ~20% împotrivă lichidează, la x2 ~50%. Comision 0.05% pe parte, inclus. Monede: ${CORE.join(', ')}, plus ${NEW.join(', ')} (noi, în backtest). Simulare pornită ${time(S.startedAt)}. Versiunea aplicației: ${APP_VERSION}.</div>
+    <div class="note"><b>Cum simulez execuția.</b> Semnalul se confirmă doar pe lumânări închise. Intrarea e la deschiderea lumânării următoare, ca ordin de piață, cu slippage. Stopul e ordin de piață cu slippage dublu; dacă piața deschide dincolo de stop, ies la deschidere. Profitul parțial e ordin limită, fără slippage. Comisionul se plătește la intrare și la ieșire, din valoarea notională (marjă × levier). Funding la 00, 08 și 16 UTC cât poziția e deschisă: rata citită de la Binance Futures ca referință (Pionex nu o oferă în clientul public folosit), altfel rata presupusă, marcată „estimată”.</div>
+    <div class="note"><b>Reguli:</b> ${P.RULES_VERSION}. Levier maxim x5: la x5, o mișcare de ~20% împotrivă lichidează, la x2 ~50%. Monede: ${CORE.join(', ')}, plus ${NEW.join(', ')} (noi, în backtest). Simulare pornită ${time(S.startedAt)}. Versiunea aplicației: ${APP_VERSION}.</div>
     <div class="note"><b>Banii stau în Pionex.</b> Depunerea o faci în aplicația Pionex. Ordinele directe din aplicația asta cer un server privat care ține cheia API (niciodată pe telefon sau pe GitHub) și funcții de futures pe care clientul tău Pionex încă nu le are. Le construim când pragul e atins.</div>`;
 }
 
@@ -888,6 +1000,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.autotid) { autoTid = b.dataset.autotid; render(); }
   if (b.dataset.chart) { chartSym = b.dataset.chart; renderChart(); }
   if (b.dataset.iv) { chartIv = b.dataset.iv; renderChart(); }
+  if (b.dataset.slip) { S.settings.slip = b.dataset.slip; save(); render(); }
   if (b.dataset.lev) { S.settings.leverage = Math.min(P.MAX_LEVERAGE, +b.dataset.lev); save(); render(); }
   if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copiat ✓'; } catch (_) {} }
   if (b.dataset.act === 'refresh') { b.textContent = 'Se actualizează…'; refresh(); }
@@ -899,6 +1012,8 @@ document.addEventListener('click', async e => {
   if (b.dataset.act === 'reset' && confirm('Ștergi toate pozițiile și istoricul simulării?')) { S = defaults(); save(); refresh(); }
 });
 document.addEventListener('change', async e => {
+  if (e.target.id === 'feeRate') { const v = +e.target.value; if (v >= 0 && v <= 0.5) { S.settings.feeRate = v / 100; save(); } }
+  if (e.target.id === 'funding8h') { const v = +e.target.value; if (Math.abs(v) <= 1) { S.settings.funding8h = v / 100; save(); } }
   if (e.target.id === 'margin') { S.settings.margin = Math.max(10, +e.target.value || 100); save(); }
   if (e.target.id === 'autoSw') { S.settings.auto = e.target.checked; save(); }
   if (e.target.id === 'notif') {
@@ -908,15 +1023,17 @@ document.addEventListener('change', async e => {
   }
 });
 function exportCsv() {
-  const head = 'pista,simbol,directie,levier,marja,reguli,deschis,inchis,intrare,iesire,motiv,ore,net_pe_marja_pct';
-  const lines = allLog().map(r => [r.track || 'h1', r.sym, r.side, r.leverage, r.margin, r.rules, new Date(r.openedAt).toISOString(), new Date(r.closedAt).toISOString(), r.entry, r.exit, r.reason, r.hours, (r.net * 100).toFixed(4)].join(','));
+  const head = 'pista,model,simbol,directie,levier,marja,reguli,deschis,inchis,pret_semnal,intrare_trigger,intrare_executie,iesire_trigger,iesire_executie,motiv,ore,brut_usdt,comision_usdt,slippage_usdt,funding_usdt,net_usdt,net_pe_marja_pct,sursa,interval';
+  const u = (r, k) => r[k] == null ? '' : (r[k] * r.margin).toFixed(4);
+  const lines = allLog().map(r => [r.track || 'h1', r.model || 'vechi', r.sym, r.side, r.leverage, r.margin, r.rules, new Date(r.openedAt).toISOString(), new Date(r.closedAt).toISOString(),
+    r.signalPrice ?? '', r.entryTrigger ?? '', r.entry, r.exitTrigger ?? '', r.exit, r.reason, r.hours, u(r, 'gross'), u(r, 'fees'), u(r, 'slip'), u(r, 'funding'), (r.net * r.margin).toFixed(4), (r.net * 100).toFixed(4), r.src || '', r.iv || ''].join(','));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([[head, ...lines].join('\n')], { type: 'text/csv' }));
   a.download = 'pilot-crypto-istoric.csv'; a.click();
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '13';
+var APP_VERSION = '14';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
