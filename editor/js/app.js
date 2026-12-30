@@ -1129,7 +1129,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v28 (tot videoul la viteza 1,25; fără pauza de dinaintea frazei reluate).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v29 (tot videoul la viteza 1,1; fără pauza de dinaintea frazei reluate).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1154,8 +1154,8 @@ function openTool(tool, refresh) {
 }
 
 // ================= Auto =================
-const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'dirijor', speed: 1.25 };
-function autoOpts() { try { const st = JSON.parse(localStorage.getItem('autoOpts') || '{}'); if (!st.q2) { st.q2 = 1; st.quality = 'best'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q3) { st.q3 = 1; if (!st.format || st.format === 'film') st.format = 'harta'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q4) { st.q4 = 1; if (!st.format || st.format === 'harta' || st.format === 'studio') st.format = 'dirijor'; localStorage.setItem('autoOpts', JSON.stringify(st)); } return { ...AUTO_DEF, ...st }; } catch (e) { return { ...AUTO_DEF }; } }
+const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'dirijor', speed: 1.1 };
+function autoOpts() { try { const st = JSON.parse(localStorage.getItem('autoOpts') || '{}'); if (!st.q2) { st.q2 = 1; st.quality = 'best'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q3) { st.q3 = 1; if (!st.format || st.format === 'film') st.format = 'harta'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q4) { st.q4 = 1; if (!st.format || st.format === 'harta' || st.format === 'studio') st.format = 'dirijor'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q5) { st.q5 = 1; st.speed = 1.1; localStorage.setItem('autoOpts', JSON.stringify(st)); } return { ...AUTO_DEF, ...st }; } catch (e) { return { ...AUTO_DEF }; } }
 function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
 
 async function runAuto(ids, extra = {}) {
@@ -1250,7 +1250,7 @@ async function runAuto(ids, extra = {}) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v28';
+const VERSION_TAG = 'v29';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }
