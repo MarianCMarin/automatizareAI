@@ -154,3 +154,5 @@ nav button.on { color:var(--acc); border-color:rgba(46,229,157,.45); background:
 .rapid .entry .ep span { flex:1; } .rapid .pos { color:#2ee59d } .rapid .neg { color:#ff5c7a }
 .tiles3 { display:flex; gap:8px; } .tiles3 > div { flex:1; border:1px solid var(--line); border-radius:12px; padding:8px; display:flex; flex-direction:column; }
 .tiles3 small { color:var(--mut); font-size:11px; } .tiles3 b { font-size:16px; }
+.dataline { margin-top:10px; font-size:11px; color:var(--mut); border-top:1px solid var(--line); padding-top:8px; }
+tr.det td { font-size:11px; color:var(--mut); padding-top:0; border-bottom:1px solid var(--line); }
