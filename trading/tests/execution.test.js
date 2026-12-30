@@ -47,3 +47,12 @@ pos = P.openReal('BTC', 'LONG', sig, next, 5, 100, c0);
 ok(near(P.markReal(pos, pos.entry), (P.sellFill(1, pos.entry, c0.slip) / pos.entry - 1) * 5 - c0.fee * 5 * (1 + P.sellFill(1, pos.entry, c0.slip) / pos.entry)), 'rezultat live = închidere la piață acum');
 console.log(fails ? `${fails} FAIL` : 'ALL OK');
 process.exitCode = fails ? 1 : 0;
+// Etapa 2: profitul parțial plătește comision maker (ordin limită)
+{
+  const c = P.costs({ feeRate: 0.0005, feeMaker: 0.0002, slip: 'baza' });
+  const p2 = P.openReal('BTC', 'LONG', sig, next, 5, 100, c), tg = P.partialPrice(p2);
+  const r2 = P.walkReal(p2, [{ time: t0, open: 100.5, high: tg + 0.01, low: 100.4, close: tg }, { time: t0 + H, open: tg, high: tg, low: p2.entry - 0.1, close: p2.entry }]);
+  const exp = 0.5 * 5 * (0.0005 + 0.0002 * tg / p2.entry);
+  const okm = r2 && near(r2.legs[0].fees, exp) && r2.riskFrac > 0 && near(r2.riskFrac, p2.risk / p2.entry * 5);
+  if (!okm) { process.exitCode = 1; console.log('FAIL parțial maker / 1R'); } else console.log('ok   parțial cu comision maker; 1R salvat pe tranzacție');
+}

@@ -70,8 +70,7 @@ Regulile vechi dau în continuare aceleași 26 de tranzacții ca pilotul Python,
 2. Slippage-ul e un scenariu fix, nu e estimat din order book.
 3. Testul Rapid pe istoric (~2,5 zile) folosește doar lumânări de 15m. Ordinea stop/țintă în lumânare nu se cunoaște, deci stopul e considerat primul.
 4. Dacă aplicația stă închisă mult, ieșirile se verifică pe lumânări mari. Tranzacția apare atunci „recuperată din istoric”.
-5. Statistica e încă o sumă de procente pe tranzacție, nu un cont simulat cu sold (Etapa 2).
-6. Monte Carlo amestecă tranzacțiile independent, fără blocuri (Etapa 2). E doar informativ.
+5. Contul simulat pornește din istoricul simulării de pe telefon; nu există încă un backtest istoric lung în aplicație (Etapa 3).
 
 ## Teste
 
@@ -83,3 +82,48 @@ Regulile vechi dau în continuare aceleași 26 de tranzacții ca pilotul Python,
 - funding-ul LONG/SHORT, estimat sau publicat;
 - parțialul fără slippage;
 - rezultatul live.
+
+# Statistica pe cont simulat (Etapa 2)
+
+Indicatorul principal e acum **rezultatul net în USDT pe un cont simulat**, nu procentul de tranzacții câștigătoare. Codul e în `js/stats.js`.
+
+## Contul simulat
+
+- **Sold inițial:** se setează în Profil (implicit 100 USDT).
+- **Ordinea:** tranzacțiile se reiau în ordinea în care s-au deschis și s-au închis.
+- **Marja** vine din soldul liber (soldul minus marja blocată în pozițiile deschise). Dacă soldul liber e sub marja setată, tranzacția se face cu cât a rămas, iar rezultatul se micșorează proporțional („micșorată”). Sub 1 USDT liber, tranzacția e „sărită”.
+- **Efectul pierderilor:** pierderile scad soldul, deci scad și mărimea tranzacțiilor următoare.
+- **Riscul:** se urmăresc numărul maxim de poziții deodată, câte erau în aceeași direcție (monedele crypto se mișcă de obicei împreună) și riscul deschis maxim, adică suma pierderilor până la stopuri.
+
+## Ce se afișează
+
+| Măsură | Formula |
+| --- | --- |
+| Net | suma rezultatelor nete în USDT |
+| Medie pe tranzacție (expectancy) | net / numărul de tranzacții, în USDT și în R (net / 1R, unde 1R = distanța intrare–stop × levier, din marjă) |
+| Profit factor | suma câștigurilor / suma pierderilor |
+| Câștig mediu / pierdere medie | media tranzacțiilor pe plus / pe minus |
+| Scădere maximă | cea mai mare cădere a soldului de la un vârf, în USDT și în % |
+| Serie de pierderi | cele mai multe pierderi consecutive |
+| Randament pe marja folosită | net / suma marjelor folosite |
+| Comisioane, slippage, funding | totaluri în USDT |
+| Pe monede și pe săptămâni | net și număr de tranzacții |
+
+Sub 20 de tranzacții apare **EȘANTION INSUFICIENT — NU SE POATE TRAGE O CONCLUZIE**. Sub 100 apare „eșantion mic”.
+
+## Monte Carlo pe blocuri
+
+Tranzacțiile apropiate în timp pot fi din același regim de piață. De aceea nu se reeșantionează una câte una, ci în **blocuri consecutive** (circulare) de lungime ≈ √n: 2000 de reeșantionări, interval de 90% pentru media pe tranzacție. Rezultatul e **doar informativ**: nu deblochează nimic și nu e o dovadă de profitabilitate.
+
+## Comisioane maker / taker
+
+Profitul parțial și ținta Rapid sunt ordine limită. Ele plătesc comisionul **maker** (Pionex futures, fără VIP: 0,02%). Restul execuțiilor plătesc **taker** (0,05%). Ambele se schimbă din Profil.
+
+Pe aceleași 26 de semnale de test (sold 100 USDT, marjă 10 USDT, x5, scenariu de bază):
+- **cont:** 100 → 96,99 USDT;
+- **medie pe tranzacție:** −0,12 USDT (−0,10 R);
+- **profit factor:** 0,76;
+- **scădere maximă:** 5,62 USDT;
+- **serie de pierderi:** 4.
+
+Intervalul Monte Carlo cuprinde zero.

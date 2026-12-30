@@ -156,3 +156,12 @@ nav button.on { color:var(--acc); border-color:rgba(46,229,157,.45); background:
 .tiles3 small { color:var(--mut); font-size:11px; } .tiles3 b { font-size:16px; }
 .dataline { margin-top:10px; font-size:11px; color:var(--mut); border-top:1px solid var(--line); padding-top:8px; }
 tr.det td { font-size:11px; color:var(--mut); padding-top:0; border-bottom:1px solid var(--line); }
+.verdict.warn { border-color: rgba(247,197,72,.6); background: rgba(247,197,72,.08); }
+.verdict.warn b { color: #f7c548; }
+.acct .acc-h { display:flex; justify-content:space-between; color:var(--mut); font-size:13px; }
+.acct .acc-big { font-size:15px; margin:6px 0 10px; } .acct .acc-big b { font-size:22px; }
+.kpis.k4 { grid-template-columns: repeat(2, 1fr); } .kpis.k4 > div small:last-child { display:block; }
+table.mini { width:100%; font-size:12px; margin-top:10px; border-collapse:collapse; }
+table.mini td, table.mini th { padding:5px 2px; border-bottom:1px solid var(--line); text-align:left; } table.mini td:last-child { text-align:right; }
+.acct details { margin-top:10px; font-size:13px; } .acct summary { cursor:pointer; color:var(--mut); }
+.warnline { color:#f7c548; font-size:12px; font-weight:600; margin:6px 0; }
