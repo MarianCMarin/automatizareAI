@@ -804,10 +804,10 @@ function perfPanel(st, label) {
 }
 
 // ---------- testarea walk-forward (Etapa 3) ----------
-// Istoric lung pe 1h (12 luni), cerut în pagini de câte 1000 de lumânări de la datele publice Binance (fără cheie).
+// Istoric lung pe 1h (36 de luni), cerut în pagini de câte 1000 de lumânări de la datele publice Binance (fără cheie).
 // Regula se alege pe 90 de zile și se verifică pe următoarele 30, nevăzute; fereastra se mută cu 30 de zile.
 // Contează doar perioadele de test, puse cap la cap. Rezultatul e salvat separat: nu atinge istoricul simulării.
-const WF_KEY = 'pilot-crypto-wf', WF_MONTHS = 12;
+const WF_KEY = 'pilot-crypto-wf', WF_MONTHS = 36;
 const WF_SOURCES = [
   (s, from) => `https://data-api.binance.vision/api/v3/klines?symbol=${s}USDT&interval=1h&startTime=${from}&limit=1000`,
   (s, from) => `https://api.binance.com/api/v3/klines?symbol=${s}USDT&interval=1h&startTime=${from}&limit=1000`,
@@ -860,7 +860,7 @@ async function runWalkForward() {
   if (wfState.running) return;
   wfState = { running: true, msg: 'Pornesc…', err: null }; render();
   const s = S.settings, until = Math.floor(Date.now() / HOUR) * HOUR, from = until - WF_MONTHS * 30 * WalkForward.DAY;
-  // candidații: baza (v5) și variantele A–G (Etapa 4), fiecare cu o singură regulă schimbată
+  // candidații: baza (v5) și variantele A–I (Etapa 4); fiecare schimbă o regulă, în afară de combinația H aprobată de Marian
   const CANDS = ['v5', ...WalkForward.VARIANTS.map(v => v.id)];
   const scen = Object.keys(Pilot.SLIPPAGE), trades = Object.fromEntries(scen.map(k => [k, Object.fromEntries(CANDS.map(c => [c, []]))]));
   const info = { coins: [], missing: [], fundingKnown: 0, fundingEst: 0, invalid: 0, openAtEnd: 0, first: Infinity, last: 0 };
@@ -877,13 +877,14 @@ async function runWalkForward() {
       wfState.msg = `Calculez semnalele ${sym}…`; render();
       await new Promise(r => setTimeout(r, 0));
       const sig = WalkForward.signals(K, HOUR);
-      wfState.msg = `Testez variantele A–G pe ${sym}…`; render();
+      wfState.msg = `Testez variantele A–I pe ${sym}…`; render();
       await new Promise(r => setTimeout(r, 0));
       const vs = WalkForward.variantSignals(K, HOUR, sig);
       for (const k of scen) for (const c of CANDS) {
         const v = WalkForward.VARIANTS.find(x => x.id === c);
         const res = WalkForward.simulate(sym, K, vs[c], { ms: HOUR, leverage: s.leverage, margin: s.margin, costs: Pilot.costs({ ...s, slip: k }), cfg: v && v.cfg, variant: c, iv: v && v.tf4h ? '4h' : '1h', src: 'Binance (istoric)', funding: (x, t) => fm.has(t) ? fm.get(t) : null });
         trades[k][c].push(...res.trades);
+        if (c === 'I' && k === Pilot.costs(s).slipName) info.unfilled = (info.unfilled || 0) + res.unfilled;
         if (c === 'v5' && k === Pilot.costs(s).slipName) { info.invalid += res.invalid; info.openAtEnd += res.openAtEnd; res.trades.forEach(r => { info.fundingKnown += r.fundingN - r.fundingEst; info.fundingEst += r.fundingEst; }); }
       }
       info.coins.push(sym); info.first = Math.min(info.first, K[0].time); info.last = Math.max(info.last, K[K.length - 1].time + HOUR);
@@ -904,6 +905,8 @@ async function runWalkForward() {
         picks: swf.folds.map(f => ({ testFrom: f.testFrom, pick: f.pick, trainR: f.train.expR, testR: f.test.expR, testN: f.test.n, testNet: f.test.net })) };
       out.scen[k] = { ...sm, folds: wf.folds.map(f => ({ testFrom: f.testFrom, testTo: f.testTo, train: f.train, test: f.test, enough: f.enough, pick: f.pick })), cmp, sel };
     }
+    // Criteriul fix: o variantă trece doar dacă rămâne pe plus și cu slippage stresat.
+    for (const k of scen) for (const [id, c] of Object.entries(out.scen[k].cmp)) c.passesAll = c.passes && out.scen.stresat.cmp[id].expR > 0;
     wfResult = out;
     try { localStorage.setItem(WF_KEY, JSON.stringify(out)); } catch (e) {}
     wfState = { running: false, msg: '', err: null };
@@ -913,29 +916,30 @@ async function runWalkForward() {
 // Etapa 4: fiecare variantă pe aceleași luni de test ca baza. „Trece” = medie peste bază, tot intervalul Monte Carlo
 // peste zero și cel puțin 20 de tranzacții. Chiar și așa, schimbarea regulilor live e decizia lui Marian.
 function variantsPanel(R, x) {
-  if (!x.cmp) return '<p class="note">Rezultatul salvat e dinaintea variantelor. Apasă „Refă testul walk-forward” ca să vezi variantele A–G.</p>';
+  if (!x.cmp) return '<p class="note">Rezultatul salvat e dinaintea variantelor. Apasă „Refă testul walk-forward” ca să vezi variantele.</p>';
   const V = WalkForward.VARIANTS, b = x.cmp.v5, n = x.folds.length;
   const ci = c => c.ci ? `${num(c.ci.lo)} … ${num(c.ci.hi)}` : '–';
-  const row = (id, name, c) => `<tr><td><b>${id}</b></td><td>${esc(name)}</td><td>${c.n}</td><td class="${cls(c.expR)}">${num(c.expR)}</td><td class="${cls(c.net)}">${usd(c.net)}</td><td>${c.beatMonths == null ? '–' : c.beatMonths + '/' + n}</td><td>${ci(c)}</td><td>${c.beatMonths == null ? 'bază' : c.passes ? '<b class="up">trece</b>' : '<span class="down">nu</span>'}</td></tr>`;
-  const passed = V.filter(v => x.cmp[v.id] && x.cmp[v.id].passes);
+  const row = (id, name, c) => `<tr><td><b>${id}</b></td><td>${esc(name)}</td><td>${c.n}</td><td class="${cls(c.expR)}">${num(c.expR)}</td><td class="${cls(c.net)}">${usd(c.net)}</td><td>${c.beatMonths == null ? '–' : c.beatMonths + '/' + n}</td><td>${ci(c)}</td><td>${c.beatMonths == null ? 'bază' : ok(c) ? '<b class="up">trece</b>' : '<span class="down">nu</span>'}</td></tr>`;
+  const ok = c => c.passesAll != null ? c.passesAll : c.passes;
+  const passed = V.filter(v => x.cmp[v.id] && ok(x.cmp[v.id]));
   const best = V.filter(v => x.cmp[v.id]).sort((p, q) => (x.cmp[q.id].expR ?? -9) - (x.cmp[p.id].expR ?? -9))[0];
   const verdictTxt = passed.length
-    ? `<b>${passed.map(v => v.id).join(', ')} ${passed.length === 1 ? 'trece' : 'trec'} testul pe lunile nevăzute.</b><small>Cu 7 variante testate deodată, una poate trece și din noroc. O variantă devine candidat doar dacă o confirmă și lunile următoare, pe hârtie. Schimbarea regulilor live e decizia ta: aplicația rămâne pe ${esc(R.rules)} până spui tu.</small>`
+    ? `<b>${passed.map(v => v.id).join(', ')} ${passed.length === 1 ? 'trece' : 'trec'} testul pe lunile nevăzute.</b><small>Cu ${V.length} variante testate deodată, una poate trece și din noroc. O variantă devine candidat doar dacă o confirmă și lunile următoare, pe hârtie. Schimbarea regulilor live e decizia ta: aplicația rămâne pe ${esc(R.rules)} până spui tu.</small>`
     : `<b>Nicio variantă nu trece.</b><small>Niciuna nu are, pe lunile nevăzute, o medie peste bază cu tot intervalul Monte Carlo peste zero. Cea mai bună medie: ${best ? `${best.id} (${esc(best.name)}), ${num(x.cmp[best.id].expR)} R` : '–'}, față de baza ${num(b.expR)} R. Nu există încă o regulă cu avantaj demonstrat după costuri.</small>`;
   const sel = x.sel, d = t => new Date(t).toLocaleDateString('ro-RO', { day: '2-digit', month: '2-digit' });
   const picks = sel.picks.map(f => `<tr><td>${d(f.testFrom)}</td><td><b>${f.pick === 'v5' ? 'bază' : f.pick}</b></td><td class="${cls(f.trainR)}">${num(f.trainR)}</td><td>${f.testN}</td><td class="${cls(f.testR)}">${num(f.testR)}</td><td class="${cls(f.testNet)}">${usd(f.testNet)}</td></tr>`).join('');
   return `<div class="verdict ${passed.length ? 'ok' : ''}">${verdictTxt}</div>
     <div class="card" style="padding:6px 10px"><table class="mini"><tr><th></th><th>Varianta</th><th>n</th><th>R medie</th><th>Net</th><th>Peste bază</th><th>MC 90% (R)</th><th></th></tr>
       ${row('–', 'Baza ' + R.rules.split('_')[0], b)}${V.map(v => x.cmp[v.id] ? row(v.id, v.name, x.cmp[v.id]) : '').join('')}</table>
-      <small class="muted">Aceleași ${n} luni de test pentru toate, fiecare tranzacție cu marja de ${R.margin} USDT. „Peste bază” = în câte luni varianta a câștigat mai mult (sau a pierdut mai puțin) decât baza. Trece doar cu medie peste bază, tot intervalul peste zero și minimum ${Stats.MIN_SAMPLE} tranzacții.</small>
+      <small class="muted">Aceleași ${n} luni de test pentru toate, fiecare tranzacție cu marja de ${R.margin} USDT. „Peste bază” = în câte luni varianta a câștigat mai mult (sau a pierdut mai puțin) decât baza. Criteriul fix: trece doar cu medie peste bază, tot intervalul peste zero, minimum ${R.wf.MIN_PASS_TRADES || Stats.MIN_SAMPLE} tranzacții și medie pe plus și cu slippage stresat.${x.cmp.I && R.info.unfilled != null ? ` La I, ${R.info.unfilled} ordine limită nu s-au executat.` : ''}</small>
       <details><summary>Ce schimbă fiecare variantă</summary><table class="mini">${V.map(v => `<tr><td><b>${v.id}</b></td><td>${esc(v.name)}: ${esc(v.what)}</td></tr>`).join('')}</table></details></div>
-    <div class="card" style="padding:6px 10px"><b>Alegerea walk-forward între bază și A–G</b>
+    <div class="card" style="padding:6px 10px"><b>Alegerea walk-forward între bază și variante</b>
       <p class="muted" style="margin:4px 0">În fiecare lună de test se folosește candidatul cu cea mai bună medie în R pe cele 90 de zile dinainte (minimum ${R.wf.MIN_TRAIN_TRADES} tranzacții). Așa se vede dacă „alegerea celei mai bune” ar fi mers pe date nevăzute: ${sel.nAll} tranzacții, medie <b class="${cls(sel.expRAll)}">${num(sel.expRAll)} R</b>, net ${usd(sel.netAll)}, ${sel.positiveFolds} din ${sel.foldsWithTrades} luni pe plus${sel.ciR ? `, Monte Carlo ${num(sel.ciR.lo)} … ${num(sel.ciR.hi)} R. ${ciText(sel.ciR)}` : '.'}</p>
       <table class="mini"><tr><th>Luna din</th><th>Ales</th><th>Antr. R</th><th>Test n</th><th>Test R</th><th>Test net</th></tr>${picks}</table></div>`;
 }
 function wfPanel() {
   const btn = `<button class="btn ghost" data-act="wf" ${wfState.running ? 'disabled' : ''}>${wfState.running ? esc(wfState.msg) : wfResult ? 'Refă testul walk-forward' : `Rulează testul walk-forward (${WF_MONTHS} luni, 1h)`}</button>`;
-  const intro = `<p class="note">Regula se alege pe 90 de zile și se verifică pe următoarele 30, pe care nu le-a văzut. Apoi fereastra se mută cu o lună. Contează doar lunile de test, puse cap la cap. Candidații sunt regulile de bază (${P.RULES_VERSION}) și variantele A–G (Etapa 4), fiecare cu o singură regulă schimbată. Testul nu atinge istoricul simulării, nu schimbă regulile live și nu deblochează nimic.</p>`;
+  const intro = `<p class="note">Regula se alege pe 90 de zile și se verifică pe următoarele 30, pe care nu le-a văzut. Apoi fereastra se mută cu o lună. Contează doar lunile de test, puse cap la cap. Candidații sunt regulile de bază (${P.RULES_VERSION}) și variantele A–I (Etapa 4): fiecare schimbă o regulă, în afară de H, combinația A + G cerută de tine. Testul nu atinge istoricul simulării, nu schimbă regulile live și nu deblochează nimic.</p>`;
   const err = wfState.err ? `<p class="note down">${esc(wfState.err)}</p>` : '';
   if (!wfResult) return intro + err + btn;
   const R = wfResult, x = R.scen[R.main], p = x.perf, i = R.info;
@@ -951,7 +955,7 @@ function wfPanel() {
     ${perfPanel(p, 'walk-forward · ' + SLIP_NAME[R.main].toLowerCase())}
     <div class="card" style="padding:6px 10px"><table class="mini"><tr><th>Luna de test din</th><th>Antr. n</th><th>Antr. R</th><th>Test n</th><th>Test R</th><th>Test net</th></tr>${rows}</table>
       ${x.insufficientFolds ? `<small class="muted">* sub ${R.wf.MIN_TRAIN_TRADES} tranzacții pe antrenare: alegerea nu are încredere, rămâne regula de bază.</small>` : ''}</div>
-    <h3>Etapa 4 · variantele A–G față de bază</h3>
+    <h3>Etapa 4 · variantele față de bază</h3>
     ${variantsPanel(R, x)}
     <p class="note">Alte scenarii de slippage, pe aceleași luni de test (baza): ${other}.<br>
       Date: Binance, lumânări de 1h, ${d(i.first)} – ${d(i.last)}, monede ${i.coins.join(', ')}${i.missing.length ? ` (fără istoric: ${i.missing.join(', ')})` : ''}. Levier x${R.leverage}, marjă ${R.margin} USDT, sold ${R.balance} USDT, reguli ${esc(R.rules)}. Funding: ${i.fundingKnown} decontări cu rata istorică Binance Futures, ${i.fundingEst} presupuse. Setup-uri invalidate: ${i.invalid}. Rulat ${time(R.at)}.<br>
@@ -1251,7 +1255,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '19';
+var APP_VERSION = '20';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

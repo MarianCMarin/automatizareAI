@@ -182,15 +182,19 @@ Fiecare variantă schimbă **o singură regulă** față de bază (v5). Variante
 | E | Stop mai strâns | stop la 0,5% dincolo de lumânarea semnalului în loc de 1% |
 | F | Trend mai strict | EMA200 trebuie să urce (LONG) sau să coboare (SHORT) față de acum 24 de lumânări |
 | G | Interval 4h | aceleași reguli pe lumânări de 4h construite din 1h; ieșirile se verifică tot pe 1h |
+| H | 4h + volatilitate | combinația G + A (două schimbări, cerută de Marian pe 30.12.2026) |
+| I | Intrare cu ordin limită | limită la închiderea semnalului, valabilă o lumânare. Se execută doar dacă prețul trece prin ea (sau la deschidere, dacă deschide mai bine). Comision maker, fără slippage; altfel nu se intră |
 
 ## Cum se compară
 
 - **Aceleași luni de test.** Toate variantele se măsoară pe aceleași luni nevăzute ca baza.
 - **Ce se afișează:** număr de tranzacții, medie în R, net, în câte luni varianta a bătut baza, Monte Carlo pe blocuri.
-- **„Trece”** doar dacă îndeplinește toate trei condițiile:
+- **Criteriul fix (v20, stabilit cu Marian).** O variantă „trece” doar dacă îndeplinește toate condițiile:
   - media e peste bază;
   - **tot** intervalul Monte Carlo de 90% e peste zero;
-  - are cel puțin 20 de tranzacții.
+  - are cel puțin **100** de tranzacții pe lunile de test;
+  - media e pe plus **și cu slippage stresat**.
+- **Istoric:** din v20, testul ia **36 de luni** (nu 12), adică ~32 de luni de test.
 - **Alegerea walk-forward între bază și A–G.** În fiecare lună de test se folosește candidatul cu cea mai bună medie pe cele 90 de zile dinainte. Așa se vede dacă „alegerea celei mai bune variante” ar fi mers pe date nevăzute.
 - **Atenție la noroc.** Cu 7 variante testate deodată, una poate trece și din noroc. O variantă care trece devine candidat doar dacă o confirmă și lunile următoare, pe hârtie. Schimbarea regulilor live e decizia lui Marian.
 
