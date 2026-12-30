@@ -428,7 +428,7 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
     x.save(); x.translate(W / 2, 0); x.scale(z, z); x.translate(-W / 2, 0); d.drawFull(); x.restore();
     const g = x.createLinearGradient(0, 0, 0, H * 0.28); g.addColorStop(0, 'rgba(8,28,27,.28)'); g.addColorStop(1, 'rgba(8,28,27,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * 0.28);
     if (b.kind === 'cross') { const ws = b.words; bigWords(x, ws, t, W / 2, 0, W * 0.9, 88 * u, { lines: 2, all: true, top: H * 0.035 }); }
-    else if (/hook/.test(b.kind)) { bigWords(x, b.words, t, W / 2, 0, W * 0.9, 92 * u, { lines: 3, instant: true, all: true, top: H * 0.035 }); nocap = true; }
+    else if (/hook/.test(b.kind)) { bigWords(x, b.words, t, W / 2, 0, W * 0.9, 74 * u, { lines: 2, instant: true, all: true, top: H * 0.035 }); nocap = true; }
     else bigWords(x, b.words, t, W / 2, 0, W * 0.9, 92 * u, { lines: 2, max: 3, top: H * 0.035 });
     const ICON = Object.fromEntries(SERV.map(s => [s[1], s[2]]));
     const ic = CT[b.kind] && !(b.kind === 'card' && b.servs.length > 1) ? CT[b.kind](b, dur).slice(0, 6) : b.kind === 'hub' ? b.servSeen.slice(0, 6).map((l, k) => ({ label: l, icon: ICON[l] || 'star', t: b.t0 + 0.2 + k * Math.min(0.45, (dur - 0.6) / 6) })) : (b.servs.length ? b.servs : b.icons).slice(0, 4);
@@ -440,7 +440,7 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
     const z = 1.55 + 0.08 * (lt / Math.max(1, dur));
     x.save(); x.translate(W / 2, H * 0.40); x.scale(z, z); x.translate(-W / 2, -H * 0.33); d.drawFull(); x.restore();
     const g = x.createLinearGradient(0, H * 0.55, 0, H); g.addColorStop(0, 'rgba(8,28,27,0)'); g.addColorStop(1, 'rgba(8,28,27,.85)'); x.fillStyle = g; x.fillRect(0, H * 0.55, W, H * 0.45);
-    bigWords(x, b.words, t, W / 2, H * 0.68, W * 0.9, 110 * u, { lines: 3, band: b.kind === 'question', all: /hook|question/.test(b.kind), instant: /hook/.test(b.kind) });
+    bigWords(x, b.words, t, W / 2, H * 0.68, W * 0.9, (/hook/.test(b.kind) ? 90 : 110) * u, { lines: /hook/.test(b.kind) ? 2 : 3, band: b.kind === 'question', all: /hook|question/.test(b.kind), instant: /hook/.test(b.kind) });
     nocap = true;
   }
   // tranziția între lumi: banda coral pe diagonală
