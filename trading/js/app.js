@@ -742,11 +742,17 @@ function sampleBanner(n) {
   if (n < Stats.GOOD_SAMPLE) return `<div class="verdict"><b>Eșantion mic: ${n} tranzacții</b><small>Cifrele încep să spună ceva, dar sub ${Stats.GOOD_SAMPLE} tranzacții pot încă înșela.</small></div>`;
   return '';
 }
+// Cele trei cazuri ale intervalului: tot peste zero, tot sub zero, sau zero înăuntru.
+function ciText(ci) {
+  if (ci.lo > 0) return 'Intervalul e peste zero, dar nu e o dovadă: piața se poate schimba.';
+  if (ci.hi < 0) return 'Tot intervalul e sub zero: pierderea nu se explică prin ghinion, regula pierde pe aceste date.';
+  return 'Zero e în interval: rezultatul se poate explica prin noroc.';
+}
 // Monte Carlo pe blocuri: doar informativ. Nu deblochează nimic și nu e dovadă de profit.
 function verdict(st) {
   if (!st.ci) return '';
   const L = S.settings.leverage;
-  return `<div class="verdict"><b>Monte Carlo pe blocuri (informativ)</b><small>Interval 90% pentru media pe tranzacție: ${pct(st.ci.lo * L)} … ${pct(st.ci.hi * L)} din marjă la x${L} (${st.ci.iterations} reeșantionări, blocuri de ${st.ci.block} tranzacții consecutive). ${st.ci.lo > 0 ? 'Intervalul e peste zero, dar nu e o dovadă: piața se poate schimba.' : 'Zero e în interval: rezultatul se poate explica prin noroc.'}</small></div>`;
+  return `<div class="verdict"><b>Monte Carlo pe blocuri (informativ)</b><small>Interval 90% pentru media pe tranzacție: ${pct(st.ci.lo * L)} … ${pct(st.ci.hi * L)} din marjă la x${L} (${st.ci.iterations} reeșantionări, blocuri de ${st.ci.block} tranzacții consecutive). ${ciText(st.ci)}</small></div>`;
 }
 function perfPanel(st, label) {
   const a = st.account, coin = st.byCoin.map(c => `<tr><td>${c.key}</td><td>${c.n}</td><td class="${cls(c.net)}">${usd(c.net)}</td></tr>`).join('');
@@ -772,7 +778,7 @@ function perfPanel(st, label) {
         ${st.scaled ? `<tr><td>Micșorate: sold liber sub marja setată</td><td>${st.scaled}</td></tr>` : ''}
         ${st.skipped ? `<tr><td>Sărite: sold liber insuficient</td><td>${st.skipped}</td></tr>` : ''}
       </table>
-      ${S.settings.margin > 0.25 * a.start ? `<p class="muted">Marja pe tranzacție (${S.settings.margin} USDT) e ${Math.round(S.settings.margin / a.start * 100)}% din soldul inițial. La x5, câteva stopuri la rând îți iau o parte mare din cont: de aici vine scăderea maximă mare.</p>` : ''}
+      ${S.settings.margin > 0.25 * a.start ? `<p class="muted">Marja pe tranzacție (${S.settings.margin} USDT) e ${Math.round(S.settings.margin / a.start * 100)}% din soldul inițial. La x${S.settings.leverage}, câteva stopuri la rând îți iau o parte mare din cont: de aici vine scăderea maximă mare.</p>` : ''}
       ${a.maxSameDir >= 3 ? `<p class="muted">Ai avut ${a.maxSameDir} poziții deodată în aceeași direcție. Monedele crypto se mișcă de obicei împreună, deci riscul real e mai mare decât pare.</p>` : ''}
       ${coin ? `<details><summary>Pe monede</summary><table class="mini"><tr><th>Monedă</th><th>Tranz.</th><th>Net</th></tr>${coin}</table></details>` : ''}
       ${weeks ? `<details><summary>Pe săptămâni</summary><table class="mini"><tr><th>Perioadă</th><th>Tranz.</th><th>Net</th></tr>${weeks}</table></details>` : ''}
@@ -871,7 +877,7 @@ function wfPanel() {
   const rows = x.folds.map(f => `<tr><td>${d(f.testFrom)}</td><td>${f.train.n}${f.enough ? '' : '*'}</td><td class="${cls(f.train.expR)}">${num(f.train.expR)}</td><td>${f.test.n}</td><td class="${cls(f.test.expR)}">${num(f.test.expR)}</td><td class="${cls(f.test.net)}">${usd(f.test.net)}</td></tr>`).join('');
   const other = Object.keys(R.scen).filter(k => k !== R.main).map(k => `${SLIP_NAME[k]}: ${num(R.scen[k].expRAll)} R, net ${usd(R.scen[k].netAll)}`).join(' · ');
   const kept = x.trainExpR != null && x.testExpR != null ? (x.trainExpR <= 0 ? 'Pe antrenare media nu era pozitivă: nu era niciun avantaj de păstrat.' : x.testExpR <= 0 ? 'Pe test media a ieșit negativă: avantajul de pe antrenare nu s-a păstrat.' : `Pe test s-a păstrat ${Math.round(x.testExpR / x.trainExpR * 100)}% din media de pe antrenare.`) : '';
-  const ci = x.ciR ? `Monte Carlo pe blocuri (informativ), interval 90% pentru media pe tranzacție: ${num(x.ciR.lo)} … ${num(x.ciR.hi)} R. ${x.ciR.lo > 0 ? 'Intervalul e peste zero, dar nu e o dovadă: piața se poate schimba.' : 'Zero e în interval: rezultatul se poate explica prin noroc.'}` : '';
+  const ci = x.ciR ? `Monte Carlo pe blocuri (informativ), interval 90% pentru media pe tranzacție: ${num(x.ciR.lo)} … ${num(x.ciR.hi)} R. ${ciText(x.ciR)}` : '';
   return `${intro}
     <div class="verdict"><b>Rezultat doar pe perioadele nevăzute · ${x.nFolds} luni de test</b><small><strong>${x.nAll} tranzacții</strong> în lunile de test, fiecare cu marja de ${R.margin} USDT: medie <strong class="${cls(x.expRAll)}">${num(x.expRAll)} R</strong>, net ${usd(x.netAll)}${x.nAll < Stats.MIN_SAMPLE ? ' · EȘANTION INSUFICIENT' : x.nAll < Stats.GOOD_SAMPLE ? ' · eșantion mic' : ''}. ${x.positiveFolds} din ${x.foldsWithTrades} luni cu tranzacții au ieșit pe plus. Media în R: antrenare ${num(x.trainExpR)}, test ${num(x.testExpR)}. ${kept} ${ci}</small></div>
     <p class="note">Mai jos, aceleași luni de test într-un cont simulat cu soldul tău: o tranzacție nouă se face doar dacă mai e sold liber pentru marjă.</p>
@@ -1176,7 +1182,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '16';
+var APP_VERSION = '17';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

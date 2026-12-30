@@ -1,6 +1,6 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v16**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v17**.
 
 ## Ce face aplicația
 - **Ce dă:** semnale de intrare și de ieșire, Long și Short, pentru futures cu levier x2 sau x5 pe Pionex. Ordinele le pune Marian manual.
