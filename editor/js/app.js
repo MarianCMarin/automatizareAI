@@ -423,7 +423,11 @@ function drawText(tx, t, yOverride = null, onLight = false) {
           roundRect(x - fs * 0.12, y - fs * 0.58, it.ww + fs * 0.24, fs * 1.12, fs * 0.16); ctx.fill();
           ctx.fillStyle = PS.kwColor;
         } else {
-          if (!PS.light) { ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = fs * 0.35; ctx.shadowOffsetY = fs * 0.04; }
+          if (!PS.light) {
+            // contur închis în jurul fiecărui cuvânt: subtitrarea se citește pe perete, pe pulovăr alb și pe verde
+            ctx.lineJoin = 'round'; ctx.lineWidth = fs * 0.2; ctx.strokeStyle = 'rgba(8,22,22,.92)'; ctx.textAlign = 'left'; ctx.strokeText(it.w, x, y);
+            ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = fs * 0.3; ctx.shadowOffsetY = fs * 0.05;
+          }
           ctx.fillStyle = wi === hi ? PS.spoken : PS.color;
         }
         ctx.textAlign = 'left';
@@ -1123,7 +1127,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v24 (tu întreg cu cuvintele mari deasupra capului și obiectele pe lângă umeri; bula rotundă de cel mult 2 ori; „pentru că”).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v25 (subtitrarea la mijloc, cu contur, citibilă peste tot; titlul de început mai mic; scenele construite în jurul subtitrării).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1244,7 +1248,7 @@ async function runAuto(ids, extra = {}) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v24';
+const VERSION_TAG = 'v25';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }

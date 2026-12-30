@@ -156,7 +156,7 @@ function bigWords(x, words, t, cx, cy, maxW, size, opt = {}) {
   let f = size; const lines = () => { x.font = ANT(f); const L = [[]]; let lw = 0; items.forEach((w, i) => { const s = clean(w.w).toUpperCase(), ww = x.measureText(s + ' ').width; if (lw + ww > maxW && L[L.length - 1].length) { L.push([]); lw = 0; } L[L.length - 1].push({ s, i, t: w.t }); lw += ww; }); return L; };
   const widest = L => Math.max(...L.map(l => { x.font = ANT(f); return l.reduce((q, o) => q + x.measureText(o.s + ' ').width, 0) - x.measureText(' ').width; }));
   let L = lines(); while ((L.length > (opt.lines || 3) || widest(L) > maxW) && f > 20) { f -= 4; L = lines(); }
-  const lh = f * 1.02; let y = cy - (L.length - 1) * lh / 2;
+  const lh = f * 1.02; let y = opt.top != null ? opt.top + f * 0.55 : cy - (L.length - 1) * lh / 2;
   x.save(); x.textBaseline = 'middle';
   for (const line of L) {
     x.font = ANT(f); const tw = line.reduce((a, o) => a + x.measureText(o.s + ' ').width, 0) - x.measureText(' ').width; let X = cx - tw / 2;
@@ -352,6 +352,21 @@ const CT = {
   clock: (b) => [{ icon: 'clock', label: 'programul tău', t: b.t0 + 0.3 }, ...(b.tKeep ? [{ icon: 'check', label: 'rămâne la fel', t: b.t0 + 1.2 }] : [])],
 };
 
+// sub subtitrare, ca ecranul să nu fie o pată verde: cuvântul lumii, uriaș și conturat, care alunecă încet,
+// și dungi coral care trec pe diagonală
+const DECO = { timeline: 'MONTAJ', phone: 'OFERTĂ', card: 'OFERTA', objects: 'SERVICII', hub: 'AI', scale: 'ALEGEREA', money: 'BANI', link: 'LINK', org: 'DEPARTAMENT', clock: 'TIMP', contract: 'PROIECT' };
+function deco(x, W, H, b, t, lt) {
+  const word = DECO[b.kind] || ''; if (!word) return;
+  const u = W / 540, f = 170 * u;
+  x.save(); x.font = ANT(f); x.textAlign = 'center'; x.textBaseline = 'middle';
+  const dx = (lt * 22 * u) % (W * 0.2);
+  x.lineWidth = 3 * u; x.strokeStyle = 'rgba(255,255,255,.13)';
+  x.strokeText(word, W * 0.5 - dx, H * 0.83); x.globalAlpha = 0.07; x.fillStyle = CORAL; x.fillText(word, W * 0.5 - dx + 8 * u, H * 0.83 + 6 * u);
+  x.globalAlpha = 1; x.rotate(-0.42);
+  for (let k = 0; k < 3; k++) { const p = ((t * 0.18 + k / 3) % 1); x.fillStyle = `rgba(255,107,74,${0.10 - k * 0.025})`; x.fillRect(-W + p * 3 * W, H * 0.2 + k * 90 * u, W * 0.5, 10 * u); }
+  x.restore();
+}
+
 // ---------- cadrele ----------
 function petrol(x, W, H, k, t) {
   const tones = [['#16504b', '#0B2A29'], ['#1a4a40', '#0a2624'], ['#123e44', '#08201f']][k % 3];
@@ -387,12 +402,13 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
   if (b.mode === 'F') {
     petrol(x, W, H, i, t);
     if (/kinetic|question|hook/.test(b.kind)) { bigWords(x, b.words, t, W / 2, H * 0.45, W * 0.86, 150 * u, { lines: 4, band: b.kind === 'question' }); nocap = true; }
-    else scene(x, b, t, { x: W * 0.04, y: H * 0.05, w: W * 0.92, h: H * 0.74 }, lt);
+    else { deco(x, W, H, b, t, lt); scene(x, b, t, { x: W * 0.02, y: H * 0.025, w: W * 0.96, h: H * 0.57 }, lt); capY = 0.64; }
   } else if (b.mode === 'J') {
     // lumea pe tot ecranul, iar tu într-o bulă rotundă cu margine coral, jos (prezentatorul de lângă scenă)
     petrol(x, W, H, i, t);
-    scene(x, b, t, { x: W * 0.04, y: H * 0.04, w: W * 0.92, h: H * 0.6 }, lt);
-    const k = eBack(lt / 0.45), r = W * 0.2, bx = b.side ? W * 0.24 : W * 0.76, by = H * 0.745;
+    deco(x, W, H, b, t, lt);
+    scene(x, b, t, { x: W * 0.02, y: H * 0.025, w: W * 0.96, h: H * 0.57 }, lt);
+    const k = eBack(lt / 0.45), r = W * 0.19, bx = b.side ? W * 0.22 : W * 0.78, by = H * 0.81;
     if (k > 0.01) {
       x.save(); x.translate(bx, by); x.scale(k, k);
       x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 30 * u; x.beginPath(); x.arc(0, 0, r + 7 * u, 0, 7); x.fillStyle = CORAL; x.fill(); x.shadowBlur = 0;
@@ -400,25 +416,25 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
       const z = 0.64 + 0.02 * Math.sin(t * 0.8); x.scale(z, z); x.translate(-W * 0.545, -H * 0.45); d.drawFull();
       x.restore();
     }
-    capY = 0.9;
+    capY = 0.64;
   } else if (b.mode === 'C') {
     // tu întreg, puțin mai jos, ca deasupra capului să fie loc pentru cuvinte; obiectele vin pe lângă umeri
     const z = 1.06 + 0.035 * (lt / Math.max(1, dur));
     x.save(); x.translate(W / 2, H * 0.06); x.scale(z, z); x.translate(-W / 2, 0); d.drawFull(); x.restore();
     const g = x.createLinearGradient(0, 0, 0, H * 0.34); g.addColorStop(0, 'rgba(8,28,27,.78)'); g.addColorStop(1, 'rgba(8,28,27,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * 0.34);
-    if (b.kind === 'cross') { const ws = b.words; bigWords(x, ws, t, W / 2, H * 0.13, W * 0.9, 120 * u, { lines: 2, all: true }); }
-    else bigWords(x, b.words, t, W / 2, H * 0.13, W * 0.9, 128 * u, { lines: 2, max: b.kind === 'hook1' ? 5 : 3 });
+    if (b.kind === 'cross') { const ws = b.words; bigWords(x, ws, t, W / 2, 0, W * 0.9, 88 * u, { lines: 2, all: true, top: H * 0.035 }); }
+    else bigWords(x, b.words, t, W / 2, 0, W * 0.9, 92 * u, { lines: 2, max: b.kind === 'hook1' ? 5 : 3, top: H * 0.035 });
     const ICON = Object.fromEntries(SERV.map(s => [s[1], s[2]]));
     const ic = CT[b.kind] && !(b.kind === 'card' && b.servs.length > 1) ? CT[b.kind](b, dur).slice(0, 6) : b.kind === 'hub' ? b.servSeen.slice(0, 6).map((l, k) => ({ label: l, icon: ICON[l] || 'star', t: b.t0 + 0.2 + k * Math.min(0.45, (dur - 0.6) / 6) })) : (b.servs.length ? b.servs : b.icons).slice(0, 4);
-    ic.forEach((o, k) => { const left = k % 2 === 0, cx = left ? W * 0.14 : W * 0.86, cy = H * (ic.length > 4 ? 0.40 + Math.floor(k / 2) * 0.13 : 0.47 + Math.floor(k / 2) * 0.15) + Math.sin(t * 2 + k) * 4 * u;
+    ic.forEach((o, k) => { const left = k % 2 === 0, cx = left ? W * 0.14 : W * 0.86, cy = H * (ic.length > 4 ? 0.30 + Math.floor(k / 2) * 0.115 : 0.36 + Math.floor(k / 2) * 0.135) + Math.sin(t * 2 + k) * 4 * u;
       const p = (t - o.t + 0.08) / 0.35; if (p <= 0) return; x.save(); x.translate((left ? -1 : 1) * (1 - eOut(p)) * W * 0.3, 0); tile(x, cx, cy, (ic.length > 4 ? 104 : 120) * u, o.icon, o.label, t - o.t < 1.2); x.restore(); });
-    capY = 0.84;
+    capY = 0.665;
   } else {
     // prim-plan: fața aproape, cuvântul mare jos, fără subtitrare dublată
     const z = 1.55 + 0.08 * (lt / Math.max(1, dur));
     x.save(); x.translate(W / 2, H * 0.40); x.scale(z, z); x.translate(-W / 2, -H * 0.33); d.drawFull(); x.restore();
     const g = x.createLinearGradient(0, H * 0.55, 0, H); g.addColorStop(0, 'rgba(8,28,27,0)'); g.addColorStop(1, 'rgba(8,28,27,.85)'); x.fillStyle = g; x.fillRect(0, H * 0.55, W, H * 0.45);
-    bigWords(x, b.words, t, W / 2, H * 0.80, W * 0.9, 120 * u, { lines: 3, band: /hook2|question/.test(b.kind), all: b.kind === 'question' });
+    bigWords(x, b.words, t, W / 2, H * 0.68, W * 0.9, 110 * u, { lines: 3, band: /hook2|question/.test(b.kind), all: b.kind === 'question' });
     nocap = true;
   }
   // tranziția între lumi: banda coral pe diagonală
