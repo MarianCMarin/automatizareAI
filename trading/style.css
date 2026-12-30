@@ -149,3 +149,8 @@ nav button.on { color:var(--acc); border-color:rgba(46,229,157,.45); background:
 .entry.act .todo { margin:4px 0 0; font-size:14px; line-height:1.45; } .entry.act .todo .pos { color:#2ee59d } .entry.act .todo .neg { color:#ff5c7a }
 .exits { border:1px solid var(--line); border-radius:14px; padding:6px 12px; margin-bottom:10px; }
 .exit { padding:6px 0; font-size:13px; border-bottom:1px solid var(--line); } .exit:last-child { border-bottom:0 } .exit .pos { color:#2ee59d } .exit .neg { color:#ff5c7a }
+.rapid { border:1px solid rgba(247,197,72,.45); background:rgba(247,197,72,.06); border-radius:16px; padding:12px; margin:12px 0; }
+.rapid h4 { margin:0 0 8px; color:#f7c548; font-size:15px; }
+.rapid .entry .ep span { flex:1; } .rapid .pos { color:#2ee59d } .rapid .neg { color:#ff5c7a }
+.tiles3 { display:flex; gap:8px; } .tiles3 > div { flex:1; border:1px solid var(--line); border-radius:12px; padding:8px; display:flex; flex-direction:column; }
+.tiles3 small { color:var(--mut); font-size:11px; } .tiles3 b { font-size:16px; }

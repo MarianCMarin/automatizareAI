@@ -21,6 +21,7 @@ const emptyTrack = () => ({ cursor: {}, positions: {}, log: [] });
 const defaults = () => ({
   settings: { leverage: 5, margin: 100, auto: true, notify: false },
   tracks: { h1: emptyTrack(), m15: emptyTrack() }, startedAt: Date.now(),
+  rapid: { cursor: {}, open: {}, log: [] },
 });
 let S = load();
 function load() {
@@ -163,6 +164,8 @@ async function refresh() {
   if (!lastError) lastUpdate = now;
   busy = false;
   save();
+  SYMBOLS.forEach(sym => { try { rapidStep(sym, events); } catch (e) {} });
+  save();
   events.forEach(notifyEvent);
   render();
 }
@@ -183,6 +186,8 @@ function notifyEvent(e) {
     notify(`INTRĂ ${DIR[p.side]} ${p.sym} x${p.leverage}${tf}`, `Intrare ${fmt(p.entry)} · stop-loss ${fmt(p.stop)} · închizi jumătate la ${fmt(part)}`); }
   if (e.type === 'partial') notify(`ÎNCHIDE JUMĂTATE ${e.sym}`, `Prețul a atins ${fmt(e.price)}. Închide 50% și mută stop-loss-ul la intrare.`);
   if (e.type === 'stopmove') notify(`MUTĂ STOP-LOSS ${e.pos.sym}`, `Mută stop-loss-ul la ${fmt(e.pos.stop)} (urmărește prețul, profitul rămas e protejat).`);
+  if (e.type === 'rapidOpen') { const p = e.pos; notify(`RAPID: INTRĂ ${DIR[p.dir > 0 ? 'LONG' : 'SHORT']} ${p.sym} x${p.leverage}`, `Intrare ${fmt(p.entry)} · țintă ${fmt(p.tp)} · stop-loss ${fmt(p.sl)} · ieși cel târziu la ${new Date(p.openedAt + 15 * 60000).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}`); }
+  if (e.type === 'rapidClose') notify(`RAPID: IEȘI din ${e.rec.sym}`, `Ieșire la ${fmt(e.rec.exit)} (${e.rec.reason}) · ${pct(e.rec.net)} pe marjă`);
   if (e.type === 'closed') notify(`IEȘI din ${e.rec.sym} ${DIR[e.rec.side]}${tf}`, `Ieșire la ${fmt(e.rec.exit)} (${e.rec.reason}) · ${pct(e.rec.net)} pe marjă`);
 }
 
@@ -300,7 +305,7 @@ function tickCountdown() {
     const left = Math.max(0, +el.dataset.at - Date.now());
     const s = Math.floor(left / 1000);
     el.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-    const bar = el.closest('.btn').querySelector('.cdbar');
+    const btn = el.closest('.btn'), bar = btn && btn.querySelector('.cdbar');
     if (bar) bar.style.width = (100 - left / (+el.dataset.ms || TRACKS[sigTid].ms) * 100).toFixed(1) + '%';
     if (left === 0 && !busy && Date.now() - (lastUpdate || 0) > 15000) refresh();
   });
@@ -315,7 +320,7 @@ function render() {
   $('#status').innerHTML = lastError
     ? `<span class="down">Fără date</span><br>${esc(lastError).slice(0, 40)}`
     : lastUpdate ? `<span class="live">Live</span> · ${esc(source)}<br>${new Date(lastUpdate).toLocaleTimeString('ro-RO')} · v${APP_VERSION}` : 'Se încarcă…';
-  if (tab === 'azi') renderAzi();
+  if (tab === 'azi') { renderAzi(); tickCountdown(); }
   if (tab === 'semnale') renderSemnale();
   if (tab === 'auto') renderAuto();
   if (tab === 'profil') renderProfil();
@@ -449,29 +454,79 @@ function macdHist(c) {
   const sg = Pilot.emaSeries(m.slice(m0), 9);
   return c.map((_, i) => i - m0 >= 8 ? m[i] - sg[i - m0 - 8] : null);
 }
-function compass(sym) {
+// ---------- modul Rapid: 15 minute într-o poziție ----------
+// Intrare la închiderea lumânării de 15m cu direcție clară (5 din 6 voturi). Ieșire în lumânarea următoare:
+// țintă de profit și stop-loss la 0,6 × ATR14 de 15m de preț; dacă nu se atinge niciunul, ieșire la închidere (15 min).
+// Dacă lumânarea atinge și ținta, și stopul, presupunem stopul (prudent). Comisioanele sunt incluse.
+const RAPID_K = 0.6;
+function atrSeries(k, p = 14) {
+  const out = new Array(k.length).fill(null); let a = null;
+  for (let i = 1; i < k.length; i++) {
+    const tr = Math.max(k[i].high - k[i].low, Math.abs(k[i].high - k[i - 1].close), Math.abs(k[i].low - k[i - 1].close));
+    if (i < p) { a = (a || 0) + tr / p; if (i === p - 1) out[i] = a; } else { a = (a * (p - 1) + tr) / p; out[i] = a; }
+  }
+  return out;
+}
+function rapidPlan(k15, i, dir, atr) {
+  const entry = k15[i].close, d = RAPID_K * atr[i];
+  return { entry, tp: entry + dir * d, sl: entry - dir * d, dir };
+}
+function rapidExit(pl, next, L) {
+  const hitSL = pl.dir > 0 ? next.low <= pl.sl : next.high >= pl.sl;
+  const hitTP = pl.dir > 0 ? next.high >= pl.tp : next.low <= pl.tp;
+  const exit = hitSL ? pl.sl : hitTP ? pl.tp : next.close;
+  const reason = hitSL ? 'stop-loss' : hitTP ? 'țintă atinsă' : 'timp expirat (15 min)';
+  return { exit, reason, net: pl.dir * (exit / pl.entry - 1) * L - 2 * CMP_FEE * L };
+}
+function compassSeries(sym) {
   const a = market.m15[sym], b = market.h1[sym];
   if (!a || !b || a.closed.length < 60 || b.closed.length < 60) return null;
   const k15 = a.closed, c15 = k15.map(k => k.close), k1 = b.closed, c1 = k1.map(k => k.close);
-  const e20 = emaFull(c15, 20), e50 = emaFull(c15, 50), r = rsiWilder(c15), h = macdHist(c15);
+  const e20 = emaFull(c15, 20), e50 = emaFull(c15, 50), r = rsiWilder(c15), h = macdHist(c15), atr = atrSeries(k15);
   const f20 = emaFull(c1, 20), f50 = emaFull(c1, 50);
-  let j = -1;
   const at = i => {
     const end = k15[i].time + 15 * 60000;
-    while (j + 1 < k1.length && k1[j + 1].time + HOUR <= end) j++;
-    if (j < 50 || e50[i] == null || r[i] == null || h[i] == null) return null;
+    let j = -1; while (j + 1 < k1.length && k1[j + 1].time + HOUR <= end) j++;
+    if (j < 50 || e50[i] == null || r[i] == null || h[i] == null || atr[i] == null) return null;
     const v = [sgn(c15[i] - e20[i]), sgn(e20[i] - e50[i]), sgn(r[i] - 50), sgn(h[i]), sgn(c1[j] - f50[j]), sgn(f20[j] - f50[j])];
-    return { score: v.reduce((x, y) => x + y, 0), votes: v };
+    const score = v.reduce((x, y) => x + y, 0);
+    return { score, votes: v, dir: score >= CMP_MIN ? 1 : score <= -CMP_MIN ? -1 : 0 };
   };
-  const hist = [];
+  return { k15, atr, at };
+}
+function compass(sym) {
+  const cs = compassSeries(sym); if (!cs) return null;
+  const { k15, atr, at } = cs, L = S.settings.leverage, hist = [];
   let last = null;
   for (let i = 60; i < k15.length; i++) {
     const x = at(i); if (!x) continue;
-    const dir = x.score >= CMP_MIN ? 1 : x.score <= -CMP_MIN ? -1 : 0;
-    if (i === k15.length - 1) { last = { ...x, dir, time: k15[i].time, price: c15[i] }; break; }
-    if (dir) { const mv = c15[i + 1] / c15[i] - 1; hist.push({ dir, hit: sgn(mv) === dir, net: dir * mv * S.settings.leverage - 2 * CMP_FEE * S.settings.leverage }); }
+    if (i === k15.length - 1) { last = { ...x, time: k15[i].time, price: k15[i].close }; break; }
+    if (x.dir) { const t = rapidExit(rapidPlan(k15, i, x.dir, atr), k15[i + 1], L); hist.push({ dir: x.dir, hit: t.net > 0, net: t.net }); }
   }
   return last && { ...last, hist, sr: srLevels(k15) };
+}
+// Simularea live a modului Rapid, pe lumânările de 15m închise, de la prima deschidere încoace.
+function rapidStep(sym, events) {
+  if (!S.rapid) S.rapid = { cursor: {}, open: {}, log: [] };
+  const R = S.rapid, cs = compassSeries(sym); if (!cs) return;
+  const { k15, atr, at } = cs, L = S.settings.leverage;
+  if (R.cursor[sym] == null) { R.cursor[sym] = k15[k15.length - 1].time; return; }
+  for (let i = 1; i < k15.length; i++) {
+    if (k15[i].time <= R.cursor[sym]) continue;
+    const op = R.open[sym];
+    if (op && op.candle === k15[i - 1].time) {
+      const t = rapidExit(op, k15[i], op.leverage);
+      const rec = { sym, side: op.dir > 0 ? 'LONG' : 'SHORT', leverage: op.leverage, margin: op.margin, openedAt: op.openedAt, closedAt: k15[i].time + 15 * 60000, entry: op.entry, exit: t.exit, reason: t.reason, net: t.net };
+      R.log.push(rec); delete R.open[sym]; if (Date.now() - rec.closedAt < 20 * 60000) events.push({ type: 'rapidClose', rec });
+    } else if (op) delete R.open[sym]; // a stat prea mult închisă: o scoatem fără rezultat inventat
+    const x = at(i);
+    if (x && x.dir && !R.open[sym]) {
+      const pl = rapidPlan(k15, i, x.dir, atr);
+      R.open[sym] = { ...pl, sym, candle: k15[i].time, openedAt: k15[i].time + 15 * 60000, leverage: L, margin: S.settings.margin };
+      if (Date.now() - R.open[sym].openedAt < 15 * 60000) events.push({ type: 'rapidOpen', pos: R.open[sym] });
+    }
+    R.cursor[sym] = k15[i].time;
+  }
 }
 function compassStats(list) {
   const all = list.flatMap(x => x.hist);
@@ -485,6 +540,24 @@ function compassNotify(sym, x) {
   if (!x.dir || cmpSeen[sym] === key) return;
   const first = cmpSeen[sym] === undefined; cmpSeen[sym] = key;
   if (!first) notify(`${sym}: ${x.dir > 0 ? 'SUS ⬆' : 'JOS ⬇'} în următoarele 15 min`, `${Math.abs(x.score)} din 6 semnale de trend de acord · preț ${fmt(x.price)}`);
+}
+function rapidBoard() {
+  const R = S.rapid || { open: {}, log: [] }, open = Object.values(R.open), log = R.log;
+  const wins = log.filter(r => r.net > 0).length, sum = log.reduce((a, r) => a + r.net, 0);
+  const card = p => {
+    const long = p.dir > 0, price = market.m15[p.sym] && market.m15[p.sym].price, end = p.openedAt + 15 * 60000;
+    const live = price ? p.dir * (price / p.entry - 1) * p.leverage - 2 * CMP_FEE * p.leverage : null;
+    return `<div class="entry ${long ? 'long' : 'short'} act">
+      <div class="eh"><b>${long ? '⬆' : '⬇'} ${DIR[long ? 'LONG' : 'SHORT']} ${p.sym} x${p.leverage}</b><span class="tag">ieși în <b class="cdnum" data-at="${end}" data-ms="${15 * 60000}">--:--</b></span></div>
+      <div class="ep"><span>Intrare<br><b>${fmt(p.entry)}</b></span><span>Țintă<br><b class="pos">${fmt(p.tp)}</b></span><span>Stop-loss<br><b class="neg">${fmt(p.sl)}</b></span><span>Acum<br><b class="${live >= 0 ? 'pos' : 'neg'}">${live == null ? '–' : pct(live)}</b></span></div>
+      <p class="todo">Pui ținta și stop-loss-ul în Pionex. Dacă nu se atinge niciunul, <b>ieși la ${new Date(end).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}</b>.</p></div>`;
+  };
+  const last = log.slice(-3).reverse().map(r => `<div class="exit"><b>IEȘIT ${r.side === 'LONG' ? '⬆' : '⬇'} ${r.sym}</b> la ${fmt(r.exit)} · ${esc(r.reason)} · <b class="${r.net >= 0 ? 'pos' : 'neg'}">${pct(r.net)}</b> <small class="muted">${ago(r.closedAt)}</small></div>`).join('');
+  return `<div class="rapid"><h4>⚡ Mod Rapid · 15 min într-o poziție · pe hârtie</h4>
+    ${open.length ? open.map(card).join('') : '<p class="muted">Nicio poziție Rapid deschisă. Se deschide singură la următoarea direcție clară (SUS sau JOS mai jos).</p>'}
+    ${last ? `<div class="exits">${last}</div>` : ''}
+    <div class="tiles3"><div><small>Tranzacții live</small><b>${log.length}</b></div><div><small>Pe plus</small><b>${log.length ? Math.round(wins / log.length * 100) + '%' : '–'}</b></div><div><small>Rezultat</small><b class="${sum >= 0 ? 'pos' : 'neg'}">${log.length ? pct(sum) : '–'}</b></div></div>
+  </div>`;
 }
 function renderCompass() {
   const list = SYMBOLS.map(s => ({ s, x: compass(s) })).filter(r => r.x);
@@ -502,16 +575,17 @@ function renderCompass() {
     return `<div class="cmp ${cls}" data-goto="${s}">
       <div class="l"><b>${s}</b><small>${fmt(x.price)}</small></div>
       <div class="m"><span class="w">${word}</span><span class="votes">${dots(x.votes)}</span></div>
-      <div class="r"><small>${sup ? 'sup ' + fmt(sup.avg) : ''}</small><small>${res ? 'rez ' + fmt(res.avg) : ''}</small><small>a ghicit ${mine}</small></div>
+      <div class="r"><small>${sup ? 'sup ' + fmt(sup.avg) : ''}</small><small>${res ? 'rez ' + fmt(res.avg) : ''}</small><small>pe plus ${mine}</small></div>
     </div>`;
   };
-  const verdict = !st ? 'Încă nu sunt destule semnale în istoric ca să știm cât de des ghicește.'
-    : `Pe ultimele ~2,5 zile, regula a dat <b>${st.n}</b> semnale și a ghicit direcția în <b>${Math.round(st.hit * 100)}%</b> din cazuri. 
-       După comisioane, la x${S.settings.leverage}, o tranzacție de 15 min a adus în medie <b class="${st.avg >= 0 ? 'pos' : 'neg'}">${st.avg >= 0 ? '+' : ''}${(st.avg * 100).toFixed(2)}%</b> din marjă (${Math.round(st.wins * 100)}% au ieșit pe plus).
-       ${st.avg < 0 || st.hit < 0.55 ? '<br><b>Deocamdată nu bate comisioanele: nu pune bani pe ea.</b>' : st.n < 100 ? '<br>Arată bine, dar sunt prea puține semnale ca să fie sigur.' : ''}`;
+  const verdict = !st ? 'Încă nu sunt destule semnale în istoric ca să știm cum iese.'
+    : `<b>Test pe ultimele ~2,5 zile</b>, cu regula Rapid (intrare la semnal, ieșire în cel mult 15 min la țintă, stop sau timp): <b>${st.n}</b> tranzacții, <b>${Math.round(st.hit * 100)}%</b> pe plus după comisioane,
+       în medie <b class="${st.avg >= 0 ? 'pos' : 'neg'}">${st.avg >= 0 ? '+' : ''}${(st.avg * 100).toFixed(2)}%</b> din marjă pe tranzacție la x${S.settings.leverage}.
+       ${st.avg < 0 ? '<br><b>Iese pe minus după comisioane: nu pune bani pe ea.</b>' : st.n < 100 ? '<br>Iese pe plus, dar sunt prea puține tranzacții ca să fie sigur.' : '<br>Iese pe plus pe istoric; urmărește și rezultatul live de mai sus.'}`;
   return `<div class="card compass">
     <h3>Încotro în următoarele 15 min</h3>
     <button class="btn cd"><i class="cdbar"></i><span>Următoarea citire în <b class="cdnum" data-at="${next}" data-ms="${15 * 60000}">--:--</b></span></button>
+    ${rapidBoard()}
     ${list.map(row).join('')}
     <p class="note">Cele 6 buline: pe 15m prețul față de EMA20, EMA20 față de EMA50, RSI peste 50, MACD; pe 1h prețul față de EMA50 și EMA20 față de EMA50. Verde = în sus, roșu = în jos. SUS sau JOS apare doar când cel puțin 5 din 6 sunt de acord.</p>
     <p class="note">${verdict}</p>
@@ -842,7 +916,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '12';
+var APP_VERSION = '13';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
