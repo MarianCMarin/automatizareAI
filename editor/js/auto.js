@@ -149,9 +149,41 @@ function wav16(pcm) {
   for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
   return new Blob([b], { type: 'audio/wav' });
 }
+// Fiecare bucată de vorbă, despărțită de următoarea printr-o pauză (oricât de scurtă), primește după ea
+// 0,8 s de liniște. Așa modelul mare nu mai poate lipi prima încercare de reluare: le aude separat și le scrie pe amândouă.
+export function padPauses(src, sr = 16000) {
+  const { env, hop } = envelope(src, sr, 0.01);
+  const sorted = Array.from(env).sort((x, y) => x - y);
+  const floor = sorted[Math.floor(sorted.length * 0.1)], peak = sorted[Math.floor(sorted.length * 0.97)];
+  const thr = floor + 0.14 * (peak - floor), minQ = Math.round(0.12 / hop), pad = 0.06, gap = 0.8;
+  const pieces = []; let st = -1, q = 0;
+  for (let i = 0; i <= env.length; i++) {
+    const on = i < env.length && env[i] > thr;
+    if (on) { if (st < 0) st = i; q = 0; }
+    else if (st >= 0) { q++; if (q >= minQ || i === env.length) { pieces.push([st * hop, (i - q + 1) * hop]); st = -1; q = 0; } }
+  }
+  const dur = src.length / sr, segs = [];
+  for (const [a, b] of pieces) {
+    const A = Math.max(0, a - pad, segs.length ? segs[segs.length - 1][1] : 0), B = Math.min(dur, b + pad);
+    if (B - A > 0.06) segs.push([A, B]);
+  }
+  if (!segs.length) return { pcm: src, map: t => t };
+  const total = segs.reduce((n, [a, b]) => n + Math.round((b - a) * sr) + Math.round(gap * sr), 0);
+  const out = new Float32Array(total), tab = []; let o = 0;
+  for (const [a, b] of segs) {
+    const i0 = Math.round(a * sr), i1 = Math.round(b * sr);
+    out.set(src.subarray(i0, i1), o); tab.push({ o: o / sr, s: a, l: (i1 - i0) / sr }); o += (i1 - i0) + Math.round(gap * sr);
+  }
+  const map = (t, end) => {
+    let k = 0; while (k + 1 < tab.length && tab[k + 1].o <= t + (end ? -0.01 : 0.2)) k++;
+    const p = tab[k]; return +(p.s + Math.min(Math.max(t - p.o, 0), p.l)).toFixed(3);
+  };
+  return { pcm: out, map, pieces: tab.length };
+}
+
 export async function transcribeCloud(audio, lang, key, onStatus) {
   onStatus && onStatus('Ascult ce se spune (Whisper mare, în cloud)…');
-  const pcm = await to16k(audio);
+  const { pcm, map } = padPauses(await to16k(audio));
   const parts = pcm.length / 16000 > 600 ? splitQuiet(pcm, 16000, 300) : [[0, pcm.length]];
   const ws = [];
   for (const [a, b] of parts) {
@@ -163,7 +195,15 @@ export async function transcribeCloud(audio, lang, key, onStatus) {
     fd.append('timestamp_granularities[]', 'word');
     fd.append('timestamp_granularities[]', 'segment');
     fd.append('temperature', '0');
-    const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
+    // un început cu bâlbe și reluări îl face să scrie tot ce se spune, nu varianta „curățată”
+    fd.append('prompt', lang === 'en' ? 'Um, so… you, you know, I mean, I mean it.' : 'Ăă, deci… care să, care să-ți pregătească. Ești, ești bun.');
+    let r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
+    if (r.status === 429) {
+      const w = +(r.headers.get('retry-after') || 20);
+      onStatus && onStatus('Cloud ocupat, mai încerc în ' + Math.ceil(w) + ' s…');
+      await new Promise(f => setTimeout(f, Math.min(w, 60) * 1000));
+      r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
+    }
     if (!r.ok) throw new Error('cloud ' + r.status + ' ' + (await r.text()).slice(0, 200));
     const j = await r.json(), off = a / 16000;
     const part = (j.words || []).map(x => ({ w: (x.word || '').trim(), s: x.start + off, e: x.end + off })).filter(x => x.w);
@@ -177,8 +217,10 @@ export async function transcribeCloud(audio, lang, key, onStatus) {
     }
     ws.push(...part);
   }
+  // înapoi la secundele din filmare
+  ws.forEach(x => { x.s = map(x.s); x.e = Math.max(x.s + 0.05, map(x.e, true)); });
   // Groq dă cuvintele fără punctuație: o iau din fraze, ca subtitrările și frazele să se împartă corect
-  try { refineWords(ws, pcm, 16000); } catch (e) {}
+  try { refineWords(ws, await to16k(audio), 16000); } catch (e) {}
   const clean = dropHalu(ws);
   if (!clean.length) throw new Error('fără cuvinte');
   transcribe.mode = 'cloud'; window.__asrMode = 'cloud';
@@ -187,22 +229,11 @@ export async function transcribeCloud(audio, lang, key, onStatus) {
 
 export async function transcribe(audio, lang, onStatus, quality = 'fast') {
   let key = ''; try { key = (localStorage.getItem('groqKey') || '').trim(); } catch (e) {}
-  // Cu cheie: ascult în ambele feluri. Modelul de pe telefon scrie fiecare reluare și dă secunde bune (din el se fac tăieturile);
-  // modelul mare din cloud scrie cuvintele corect, dar „curăță” singur reluările și are secunde mai largi.
-  // Așa că păstrez cuvintele și secundele de pe telefon și le corectez doar scrierea după cloud.
+  // Cu cheie: modelul mare din cloud, cu fiecare bucată de vorbă despărțită de liniște (vezi padPauses),
+  // ca să scrie și reluările. Pe telefon doar dacă cloud-ul nu merge (modelul de acolo sare cuvinte și durează minute).
   if (key) {
-    let cloud = null;
-    try { cloud = await transcribeCloud(audio, lang, key, onStatus); }
+    try { const cloud = await transcribeCloud(audio, lang, key, onStatus); window.__asrMode = 'cloud-bucăți'; return cloud; }
     catch (e) { transcribe.lastError = String(e && e.message || e); console.warn('ascultare în cloud nereușită', e); onStatus && onStatus('Cloud indisponibil, ascult pe telefon…'); }
-    if (cloud) {
-      try {
-        const local = await transcribeLocal(audio, lang, onStatus, quality);
-        if (!local.some(c => c.w && c.w.length)) throw new Error('fără cuvinte pe telefon');
-        const n = fixWithCloud(local, cloud);
-        transcribe.mode = 'local+cloud'; window.__asrMode = 'local+cloud:' + n;
-        return local;
-      } catch (e) { transcribe.mode = 'cloud'; window.__asrMode = 'cloud'; return cloud; }
-    }
   }
   return transcribeLocal(audio, lang, onStatus, quality);
 }
