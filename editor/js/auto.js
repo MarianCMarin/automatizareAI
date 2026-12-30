@@ -491,6 +491,12 @@ export function direct({ items, music, musicBeats, options, timeline }) {
     for (const it of talking) {
       const segs = [];
       const wc = wordCuts(it.analysis.transcript);
+      const vo = it.analysis.audio ? voiceMap(it.analysis.audio) : null;
+      // tăietura cade în cel mai liniștit loc din preajmă: nu se mai aude o bucată de cuvânt ca o „trecere”
+      if (vo) wc.forEach(c => { c[1] = vo.quietNear(c[1], 0.12); });
+      // între două tăieturi apropiate nu rămâne o fărâmă de sunet (sub 0,3 s): se taie tot
+      wc.sort((x, y) => x[0] - y[0]);
+      for (let q = 0; q + 1 < wc.length; q++) if (wc[q + 1][0] - wc[q][1] < 0.3 && wc[q + 1][0] > wc[q][0]) { wc[q][1] = Math.max(wc[q][1], wc[q + 1][1]); wc.splice(q + 1, 1); q--; }
       (it.analysis.transcript || []).forEach(c => { if (c.w && c.w.length) { c.w = fixWords(c.w); c.text = applyFixes(c.w.filter(x => !x.cut).map(x => x.w).join(' ')); } });
       nWordCuts += wc.length;
       const groups = findTakes(it.analysis.transcript, it.media.id);
@@ -510,7 +516,9 @@ export function direct({ items, music, musicBeats, options, timeline }) {
       const wide = it.analysis.segments.map(widen).sort((a, b) => a[0] - b[0]), merged = [];
       for (const g of wide) { const l = merged[merged.length - 1]; if (l && g[0] <= l[1] + 0.02) l[1] = Math.max(l[1], g[1]); else merged.push([...g]); }
       const spoken = subtract(merged, rr);
-      for (const [s, e] of trimEdges(spoken, it.analysis.transcript)) {
+      // fiecare bucată pornește exact când începe vocea, nu cu liniștea sau respirația dinainte
+      const tight = vo ? spoken.map(([s, e]) => [vo.onset(s, e), e]) : spoken;
+      for (const [s, e] of trimEdges(tight, it.analysis.transcript)) {
         // planurile lungi se rup în două-trei cadre cu încadrare diferită
         const n = Math.max(1, Math.round((e - s) / maxShot));
         const step = (e - s) / n;
@@ -754,6 +762,28 @@ export function dropHalu(ws) {
     }
   }
   return ws.filter((_, i) => !kill.has(i));
+}
+
+// Harta vocii unei filmări: unde e cel mai liniștit loc lângă o tăietură și unde pornește vocea după ea.
+export function voiceMap(audio) {
+  const { env, hop } = envelope(mono(audio), audio.sampleRate, 0.01);
+  const sorted = Array.from(env).sort((x, y) => x - y);
+  const floor = sorted[Math.floor(sorted.length * 0.1)], peak = sorted[Math.floor(sorted.length * 0.97)];
+  const thr = floor + 0.14 * (peak - floor);
+  const at = t => env[Math.max(0, Math.min(env.length - 1, Math.round(t / hop)))];
+  return {
+    quietNear(t, w) {
+      let best = t, bv = at(t);
+      for (let x = t - w; x <= t + w; x += hop) { const v = (at(x - hop) + at(x) + at(x + hop)) / 3; if (v < bv - 1) { bv = v; best = x; } }
+      return +best.toFixed(3);
+    },
+    onset(s, e) {
+      const lim = Math.min(s + 0.9, e - 0.3);
+      let x = s;
+      while (x < lim && at(x) < thr && at(x + hop) < thr) x += hop;
+      return x > s + 0.1 ? +(x - 0.08).toFixed(3) : s;
+    },
+  };
 }
 
 // Bucăți de cel mult maxS secunde, tăiate în cel mai liniștit loc dintre 60% și 100% din lungime.
