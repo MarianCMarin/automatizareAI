@@ -148,10 +148,12 @@ function bigWords(x, words, t, cx, cy, maxW, size, opt = {}) {
   const all = words.filter(w => opt.all || !STOP.has(w.b) || /^(nu|doar)$/.test(w.b));
   if (!all.length) return;
   // doar cuvintele deja rostite, mereu centrate (cel mult ultimele 4), ca rândul să nu stea într-o parte
-  let items = all.filter(w => t >= w.t - 0.08); if (!items.length) return;
-  items = items.slice(-(opt.max || 4));
+  // instant: toată fraza e pe ecran din primul cadru (cârligul), coral pe cuvântul care se rostește acum
+  let items = opt.instant ? all.slice() : all.filter(w => t >= w.t - 0.08); if (!items.length) return;
+  if (!opt.instant) items = items.slice(-(opt.max || 4));
   // cuvântul abia rostit e în coral; banda coral doar pe ultimul cuvânt al frazei
-  const keyI = items.length - 1, isLast = items[keyI] === all[all.length - 1];
+  const spoken = items.filter(w => t >= w.t - 0.08).length;
+  const keyI = opt.instant ? spoken - 1 : items.length - 1, isLast = items[keyI] === all[all.length - 1];
   if (opt.band && !isLast) opt = { ...opt, band: false };
   let f = size; const lines = () => { x.font = ANT(f); const L = [[]]; let lw = 0; items.forEach((w, i) => { const s = clean(w.w).toUpperCase(), ww = x.measureText(s + ' ').width; if (lw + ww > maxW && L[L.length - 1].length) { L.push([]); lw = 0; } L[L.length - 1].push({ s, i, t: w.t }); lw += ww; }); return L; };
   const widest = L => Math.max(...L.map(l => { x.font = ANT(f); return l.reduce((q, o) => q + x.measureText(o.s + ' ').width, 0) - x.measureText(' ').width; }));
@@ -161,7 +163,7 @@ function bigWords(x, words, t, cx, cy, maxW, size, opt = {}) {
   for (const line of L) {
     x.font = ANT(f); const tw = line.reduce((a, o) => a + x.measureText(o.s + ' ').width, 0) - x.measureText(' ').width; let X = cx - tw / 2;
     for (const o of line) {
-      const w = x.measureText(o.s).width, p = eOut((t - o.t + 0.08) / 0.22);
+      const w = x.measureText(o.s).width, p = opt.instant ? 1 : eOut((t - o.t + 0.08) / 0.22);
       if (p > 0) {
         x.save(); x.globalAlpha *= p; x.translate(X + w / 2, y + (1 - p) * f * 0.3); const k = 0.85 + 0.15 * p; x.scale(k, k);
         if (o.i === keyI && opt.band) { x.save(); x.rotate(-0.03); rr(x, -w / 2 - f * 0.18, -f * 0.58, w + f * 0.36, f * 1.12, f * 0.12); x.fillStyle = CORAL; x.fill(); x.restore(); }
@@ -426,7 +428,8 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
     x.save(); x.translate(W / 2, 0); x.scale(z, z); x.translate(-W / 2, 0); d.drawFull(); x.restore();
     const g = x.createLinearGradient(0, 0, 0, H * 0.28); g.addColorStop(0, 'rgba(8,28,27,.28)'); g.addColorStop(1, 'rgba(8,28,27,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * 0.28);
     if (b.kind === 'cross') { const ws = b.words; bigWords(x, ws, t, W / 2, 0, W * 0.9, 88 * u, { lines: 2, all: true, top: H * 0.035 }); }
-    else bigWords(x, b.words, t, W / 2, 0, W * 0.9, 92 * u, { lines: 2, max: b.kind === 'hook1' ? 5 : 3, top: H * 0.035 });
+    else if (/hook/.test(b.kind)) { bigWords(x, b.words, t, W / 2, 0, W * 0.9, 92 * u, { lines: 3, instant: true, all: true, top: H * 0.035 }); nocap = true; }
+    else bigWords(x, b.words, t, W / 2, 0, W * 0.9, 92 * u, { lines: 2, max: 3, top: H * 0.035 });
     const ICON = Object.fromEntries(SERV.map(s => [s[1], s[2]]));
     const ic = CT[b.kind] && !(b.kind === 'card' && b.servs.length > 1) ? CT[b.kind](b, dur).slice(0, 6) : b.kind === 'hub' ? b.servSeen.slice(0, 6).map((l, k) => ({ label: l, icon: ICON[l] || 'star', t: b.t0 + 0.2 + k * Math.min(0.45, (dur - 0.6) / 6) })) : (b.servs.length ? b.servs : b.icons).slice(0, 4);
     ic.forEach((o, k) => { const left = k % 2 === 0, cx = left ? W * 0.14 : W * 0.86, cy = H * (ic.length > 4 ? 0.30 + Math.floor(k / 2) * 0.115 : 0.36 + Math.floor(k / 2) * 0.135) + Math.sin(t * 2 + k) * 4 * u;
@@ -437,7 +440,7 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
     const z = 1.55 + 0.08 * (lt / Math.max(1, dur));
     x.save(); x.translate(W / 2, H * 0.40); x.scale(z, z); x.translate(-W / 2, -H * 0.33); d.drawFull(); x.restore();
     const g = x.createLinearGradient(0, H * 0.55, 0, H); g.addColorStop(0, 'rgba(8,28,27,0)'); g.addColorStop(1, 'rgba(8,28,27,.85)'); x.fillStyle = g; x.fillRect(0, H * 0.55, W, H * 0.45);
-    bigWords(x, b.words, t, W / 2, H * 0.68, W * 0.9, 110 * u, { lines: 3, band: /hook2|question/.test(b.kind), all: b.kind === 'question' });
+    bigWords(x, b.words, t, W / 2, H * 0.68, W * 0.9, 110 * u, { lines: 3, band: b.kind === 'question', all: /hook|question/.test(b.kind), instant: /hook/.test(b.kind) });
     nocap = true;
   }
   // tranziția între lumi: banda coral pe diagonală
