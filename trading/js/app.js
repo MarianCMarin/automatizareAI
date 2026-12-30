@@ -271,7 +271,7 @@ function tickCountdown() {
   const s = Math.floor(left / 1000);
   el.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
   const bar = document.getElementById('cdbar');
-  if (bar) bar.style.width = (100 - left / TRACKS[sigTid].ms * 100).toFixed(1) + '%';
+  if (bar) bar.style.width = (100 - left / (+el.dataset.ms || TRACKS[sigTid].ms) * 100).toFixed(1) + '%';
   if (left === 0 && !busy && Date.now() - (lastUpdate || 0) > 15000) refresh();
 }
 setInterval(tickCountdown, 1000);
@@ -360,6 +360,88 @@ function renderSemnale() {
   tickCountdown();
 }
 
+// ---------- direcția în următoarele 15 minute ----------
+// Șase „voturi” de trend, toate pe lumânări închise: pe 15m prețul față de EMA20, EMA20 față de EMA50,
+// RSI 14 peste/sub 50, histograma MACD; pe 1h prețul față de EMA50 și EMA20 față de EMA50.
+// Scor +6..-6. SUS dacă scorul e cel puțin +4 (5 din 6 de acord), JOS dacă e cel mult -4, altfel nehotărât.
+// Aceeași regulă se verifică pe istoricul încărcat: a ghicit lumânarea următoare și cât rămânea după comisioane.
+const CMP_MIN = 4, CMP_FEE = 0.0005;
+const sgn = x => x > 0 ? 1 : x < 0 ? -1 : 0;
+function macdHist(c) {
+  const e12 = emaFull(c, 12), e26 = emaFull(c, 26);
+  const m = c.map((_, i) => e12[i] != null && e26[i] != null ? e12[i] - e26[i] : null);
+  const m0 = m.findIndex(v => v != null); if (m0 < 0) return m.map(() => null);
+  const sg = Pilot.emaSeries(m.slice(m0), 9);
+  return c.map((_, i) => i - m0 >= 8 ? m[i] - sg[i - m0 - 8] : null);
+}
+function compass(sym) {
+  const a = market.m15[sym], b = market.h1[sym];
+  if (!a || !b || a.closed.length < 60 || b.closed.length < 60) return null;
+  const k15 = a.closed, c15 = k15.map(k => k.close), k1 = b.closed, c1 = k1.map(k => k.close);
+  const e20 = emaFull(c15, 20), e50 = emaFull(c15, 50), r = rsiWilder(c15), h = macdHist(c15);
+  const f20 = emaFull(c1, 20), f50 = emaFull(c1, 50);
+  let j = -1;
+  const at = i => {
+    const end = k15[i].time + 15 * 60000;
+    while (j + 1 < k1.length && k1[j + 1].time + HOUR <= end) j++;
+    if (j < 50 || e50[i] == null || r[i] == null || h[i] == null) return null;
+    const v = [sgn(c15[i] - e20[i]), sgn(e20[i] - e50[i]), sgn(r[i] - 50), sgn(h[i]), sgn(c1[j] - f50[j]), sgn(f20[j] - f50[j])];
+    return { score: v.reduce((x, y) => x + y, 0), votes: v };
+  };
+  const hist = [];
+  let last = null;
+  for (let i = 60; i < k15.length; i++) {
+    const x = at(i); if (!x) continue;
+    const dir = x.score >= CMP_MIN ? 1 : x.score <= -CMP_MIN ? -1 : 0;
+    if (i === k15.length - 1) { last = { ...x, dir, time: k15[i].time, price: c15[i] }; break; }
+    if (dir) { const mv = c15[i + 1] / c15[i] - 1; hist.push({ dir, hit: sgn(mv) === dir, net: dir * mv * S.settings.leverage - 2 * CMP_FEE * S.settings.leverage }); }
+  }
+  return last && { ...last, hist, sr: srLevels(k15) };
+}
+function compassStats(list) {
+  const all = list.flatMap(x => x.hist);
+  if (!all.length) return null;
+  const hits = all.filter(t => t.hit).length, sum = all.reduce((a, t) => a + t.net, 0);
+  return { n: all.length, hit: hits / all.length, avg: sum / all.length, wins: all.filter(t => t.net > 0).length / all.length };
+}
+const cmpSeen = {};
+function compassNotify(sym, x) {
+  const key = sym + x.time;
+  if (!x.dir || cmpSeen[sym] === key) return;
+  const first = cmpSeen[sym] === undefined; cmpSeen[sym] = key;
+  if (!first) notify(`${sym}: ${x.dir > 0 ? 'SUS ⬆' : 'JOS ⬇'} în următoarele 15 min`, `${Math.abs(x.score)} din 6 semnale de trend de acord · preț ${fmt(x.price)}`);
+}
+function renderCompass() {
+  const list = SYMBOLS.map(s => ({ s, x: compass(s) })).filter(r => r.x);
+  if (!list.length) return '<div class="card"><h3>Încotro în următoarele 15 min</h3><p class="muted">Se încarcă lumânările de 15m și 1h…</p></div>';
+  list.forEach(r => compassNotify(r.s, r.x));
+  list.sort((p, q) => Math.abs(q.x.score) - Math.abs(p.x.score));
+  const st = compassStats(list.map(r => r.x));
+  const next = list[0].x.time + 30 * 60000;
+  const dots = v => v.map(d => `<i class="vd ${d > 0 ? 'u' : d < 0 ? 'd' : ''}"></i>`).join('');
+  const row = ({ s, x }) => {
+    const cls = x.dir > 0 ? 'up' : x.dir < 0 ? 'down' : 'flat';
+    const word = x.dir > 0 ? '⬆ SUS' : x.dir < 0 ? '⬇ JOS' : 'nehotărât';
+    const res = x.sr.res.sort((a, b) => a.avg - b.avg)[0], sup = x.sr.sup.sort((a, b) => b.avg - a.avg)[0];
+    const mine = x.hist.length ? `${Math.round(x.hist.filter(t => t.hit).length / x.hist.length * 100)}% din ${x.hist.length}` : '–';
+    return `<div class="cmp ${cls}" data-goto="${s}">
+      <div class="l"><b>${s}</b><small>${fmt(x.price)}</small></div>
+      <div class="m"><span class="w">${word}</span><span class="votes">${dots(x.votes)}</span></div>
+      <div class="r"><small>${sup ? 'sup ' + fmt(sup.avg) : ''}</small><small>${res ? 'rez ' + fmt(res.avg) : ''}</small><small>a ghicit ${mine}</small></div>
+    </div>`;
+  };
+  const verdict = !st ? 'Încă nu sunt destule semnale în istoric ca să știm cât de des ghicește.'
+    : `Pe ultimele ~2,5 zile, regula a dat <b>${st.n}</b> semnale și a ghicit direcția în <b>${Math.round(st.hit * 100)}%</b> din cazuri. 
+       După comisioane, la x${S.settings.leverage}, o tranzacție de 15 min a adus în medie <b class="${st.avg >= 0 ? 'pos' : 'neg'}">${st.avg >= 0 ? '+' : ''}${(st.avg * 100).toFixed(2)}%</b> din marjă (${Math.round(st.wins * 100)}% au ieșit pe plus).
+       ${st.avg < 0 || st.hit < 0.55 ? '<br><b>Deocamdată nu bate comisioanele: nu pune bani pe ea.</b>' : st.n < 100 ? '<br>Arată bine, dar sunt prea puține semnale ca să fie sigur.' : ''}`;
+  return `<div class="card compass">
+    <h3>Încotro în următoarele 15 min</h3>
+    <button class="btn cd"><i id="cdbar"></i><span>Următoarea citire în <b id="cd" data-at="${next}" data-ms="${15 * 60000}">--:--</b></span></button>
+    ${list.map(row).join('')}
+    <p class="note">Cele 6 buline: pe 15m prețul față de EMA20, EMA20 față de EMA50, RSI peste 50, MACD; pe 1h prețul față de EMA50 și EMA20 față de EMA50. Verde = în sus, roșu = în jos. SUS sau JOS apare doar când cel puțin 5 din 6 sunt de acord.</p>
+    <p class="note">${verdict}</p>
+  </div>`;
+}
 function renderAzi() {
   const now = new Date(), day0 = new Date(now).setHours(0, 0, 0, 0);
   const mk = market.h1, ready = SYMBOLS.filter(s => mk[s]);
@@ -377,7 +459,7 @@ function renderAzi() {
   const marks = [...todayClosed.map(r => ({ t: r.closedAt, c: r.net >= 0 ? 'var(--up)' : 'var(--down)' })),
     ...allOpen().filter(p => p.openedAt >= day0).map(p => ({ t: p.openedAt, c: 'var(--gold)' }))];
   const at = t => ((t - day0) / 864e5 * 100).toFixed(2) + '%';
-  $('#aziDyn').innerHTML = `
+  $('#aziDyn').innerHTML = renderCompass() + `
     <div class="today">
       <div class="date">${now.toLocaleDateString('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <div class="head">${esc(head)}</div>
@@ -683,7 +765,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-const APP_VERSION = '7';
+const APP_VERSION = '8';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

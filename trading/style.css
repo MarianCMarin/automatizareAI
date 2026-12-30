@@ -130,3 +130,11 @@ nav button.on { color:var(--acc); border-color:rgba(46,229,157,.45); background:
 .chartinfo .pos { color:#2ee59d } .chartinfo .neg { color:#ff5c7a } .chartinfo .mut { color:var(--mut) }
 .chips.tools { margin-top:10px; }
 .chips.tools button { font-size:13px; padding:8px 12px; }
+.compass h3 { margin:0 0 10px; }
+.cmp { display:flex; align-items:center; gap:10px; padding:10px 4px; border-top:1px solid var(--line); cursor:pointer; }
+.cmp .l { width:78px; display:flex; flex-direction:column; } .cmp .l small, .cmp .r small { color:var(--mut); font-size:11px; }
+.cmp .m { flex:1; display:flex; flex-direction:column; gap:4px; }
+.cmp .w { font-weight:800; font-size:16px; } .cmp.up .w { color:#2ee59d } .cmp.down .w { color:#ff5c7a } .cmp.flat .w { color:var(--mut); font-weight:600 }
+.cmp .r { display:flex; flex-direction:column; align-items:flex-end; text-align:right; }
+.votes { display:flex; gap:4px; } .vd { width:9px; height:9px; border-radius:50%; background:#3a4252; } .vd.u { background:#2ee59d } .vd.d { background:#ff5c7a }
+.compass .pos { color:#2ee59d } .compass .neg { color:#ff5c7a }
