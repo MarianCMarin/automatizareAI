@@ -169,7 +169,8 @@
   function costs(settings) {
     const slipName = SLIPPAGE[settings && settings.slip] != null ? settings.slip : 'baza';
     return {
-      fee: settings && settings.feeRate != null ? settings.feeRate : P.FEE_PER_SIDE,
+      fee: settings && settings.feeRate != null ? settings.feeRate : P.FEE_PER_SIDE, // taker: ordine de piață și stop
+      feeMaker: settings && settings.feeMaker != null ? settings.feeMaker : 0.0002, // maker: ordine limită (parțial, țintă)
       slipName, slip: SLIPPAGE[slipName], stopMult: STOP_SLIP_MULT,
       funding8h: settings && settings.funding8h != null ? settings.funding8h : 0.0001,
     };
@@ -194,11 +195,13 @@
   }
   function partialPrice(pos) { return pos.entry + (pos.side === 'LONG' ? 1 : -1) * P.PARTIAL_R * pos.risk; }
   // O „bucată” închisă: PnL brut din prețurile efective, comisioane pe notional, slippage = brut ideal − brut efectiv.
-  function leg(pos, frac, exitTrigger, exitFill) {
+  // Intrarea e ordin de piață (taker); ieșirea e taker, sau maker când e ordin limită (profitul parțial).
+  function leg(pos, frac, exitTrigger, exitFill, maker) {
     const dir = pos.side === 'LONG' ? 1 : -1, L = pos.leverage, c = pos.costs;
     const gross = frac * dir * (exitFill / pos.entry - 1) * L;
     const ideal = frac * dir * (exitTrigger / pos.entryTrigger - 1) * L;
-    const fees = c.fee * frac * L * (1 + exitFill / pos.entry);
+    const exitFee = maker ? (c.feeMaker != null ? c.feeMaker : c.fee) : c.fee;
+    const fees = frac * L * (c.fee + exitFee * exitFill / pos.entry);
     return { frac, exitTrigger, exitFill, gross, fees, slip: ideal - gross };
   }
   function remainingFrac(pos) { return pos.partialTaken ? 1 - P.PARTIAL_FRACTION : 1; }
@@ -224,6 +227,7 @@
     return {
       model: 'real', sym: pos.sym, side: pos.side, leverage: pos.leverage, margin: pos.margin, rules: pos.rules,
       openedAt: pos.openedAt, closedAt, signalAt: pos.signalAt, signalPrice: pos.signalPrice,
+      initialStop: pos.initialStop, riskFrac: pos.risk / pos.entry * pos.leverage, // 1R ca fracție din marjă
       entryTrigger: pos.entryTrigger, entry: pos.entry, exitTrigger, exit: exitFill, reason, legs,
       hours: +((closedAt - pos.openedAt) / 3600000).toFixed(2),
       gross, fees, slip, funding: pos.funding, fundingN: pos.fundingN, fundingEst: pos.fundingEst,
@@ -250,7 +254,7 @@
         if (t != null) return closeReal(pos, t, stopFill(t), t === pos.stop ? 'stop inițial' : 'stop inițial (gap)', at, live);
         const target = partialPrice(pos);
         if (long ? k.high >= target : k.low <= target) {
-          pos.legs.push(leg(pos, P.PARTIAL_FRACTION, target, target));
+          pos.legs.push(leg(pos, P.PARTIAL_FRACTION, target, target, true));
           pos.partialTaken = true; pos.partialAt = at;
           pos.stop = pos.entry;
           pos.highestClose = k.close; pos.lowestClose = k.close;

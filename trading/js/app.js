@@ -19,7 +19,7 @@ const TRACK_IDS = Object.keys(TRACKS);
 // ---------- stare ----------
 const emptyTrack = () => ({ cursor: {}, positions: {}, log: [] });
 const defaults = () => ({
-  settings: { leverage: 5, margin: 100, auto: true, notify: false, feeRate: P.FEE_PER_SIDE, slip: 'baza', funding8h: 0.0001 },
+  settings: { leverage: 5, margin: 100, auto: true, notify: false, feeRate: P.FEE_PER_SIDE, feeMaker: 0.0002, slip: 'baza', funding8h: 0.0001, balance: 100 },
   tracks: { h1: emptyTrack(), m15: emptyTrack() }, startedAt: Date.now(),
   rapid: { cursor: {}, open: {}, log: [] },
 });
@@ -291,19 +291,15 @@ function unrealized(pos, price) {
   return pos.realizedNet + Pilot.netLeg(pos.side, pos.entry, price, remaining, pos.leverage);
 }
 
-// Statistica pe regulile curente: randamentul fiecărei tranzacții adus la 1x (comisioanele incluse),
-// ca tranzacțiile x2 și x5 să se poată pune în aceeași socoteală.
+// Statistica pe un cont simulat (stats.js): sold inițial din Profil, poziții simultane, capital disponibil.
+// Intră doar tranzacțiile simulate cu execuție realistă; cele vechi rămân în istoric, dar nu în statistică.
+const balance = () => S.settings.balance || 100;
 function stats(tid = 'h1') {
-  // Doar tranzacțiile simulate cu execuție realistă (intrare la deschiderea următoare, comisioane pe notional,
-  // slippage, funding). Cele vechi rămân în istoric, dar nu intră în verdict.
-  const rows = S.tracks[tid].log.filter(r => r.rules === P.RULES_VERSION && r.model === 'real');
-  const unlev = rows.map(r => r.net / r.leverage);
-  const ci = Pilot.bootstrapCI(unlev);
-  const wins = rows.filter(r => r.net > 0).length;
-  const usdt = rows.reduce((a, r) => a + r.net * r.margin, 0);
-  const old = S.tracks[tid].log.length - rows.length;
-  const sum = k => rows.reduce((a, r) => a + (r[k] || 0) * r.margin, 0);
-  return { rows, n: rows.length, wins, usdt, ci, ready: !!(ci && ci[0] > 0), old, gross: sum('gross'), fees: sum('fees'), slip: sum('slip'), funding: sum('funding') };
+  const rows = S.tracks[tid].log.filter(r => r.rules === P.RULES_VERSION && r.model === 'real').sort((a, b) => a.closedAt - b.closedAt);
+  const pf = Stats.perf(rows, balance());
+  const ci = Stats.blockBootstrapCI(pf.account.taken.slice().sort((a, b) => a.closedAt - b.closedAt).map(r => r.net / r.leverage));
+  const gross = pf.account.taken.reduce((a, r) => a + (r.gross || 0) * r.margin, 0);
+  return { ...pf, rows, ci, old: S.tracks[tid].log.length - rows.length, gross };
 }
 
 // ---------- cele 8 citiri ----------
@@ -563,7 +559,8 @@ function rapidExit(pl, bars, L) {
   if (trig == null) { trig = bars[bars.length - 1].close; fill = Pilot.sellFill(dir, trig, c.slip); reason = 'timp expirat (15 min)'; }
   else if (fill == null) fill = Pilot.sellFill(dir, trig, c.slip * c.stopMult);
   const gross = dir * (fill / pl.entry - 1) * L;
-  const fees = c.fee * L * (1 + fill / pl.entry);
+  const exitFee = reason === 'țintă atinsă' && c.feeMaker != null ? c.feeMaker : c.fee; // ținta e ordin limită (maker)
+  const fees = L * (c.fee + exitFee * fill / pl.entry);
   const slip = dir * (trig / pl.entryTrigger - 1) * L - gross;
   return { exitTrigger: trig, exit: fill, reason, gross, fees, slip, net: gross - fees, precise: bars.length > 1 };
 }
@@ -642,7 +639,7 @@ function compassNotify(sym, x) {
 }
 function rapidBoard() {
   const R = S.rapid || { open: {}, log: [] }, open = Object.values(R.open).filter(p => p.model === 'real'), log = R.log.filter(r => r.model === 'real');
-  const wins = log.filter(r => r.net > 0).length, sum = log.reduce((a, r) => a + r.net, 0);
+  const st = Stats.perf(log.slice().sort((a, b) => a.closedAt - b.closedAt), balance());
   const card = p => {
     const long = p.dir > 0, price = market.m15[p.sym] && market.m15[p.sym].price, end = p.openedAt + 15 * 60000;
     const live = price ? rapidMark(p, price) : null;
@@ -656,7 +653,9 @@ function rapidBoard() {
     <p class="muted">Direcția pe 15 minute a ghicit ~50% pe telefonul tău: nu e un avantaj demonstrat. Rezultatele includ comisioane și slippage (${esc(SLIP_NAME[Pilot.costs(S.settings).slipName])}).</p>
     ${open.length ? open.map(card).join('') : '<p class="muted">Nicio poziție Rapid deschisă. Se deschide singură la următoarea direcție clară (SUS sau JOS mai jos).</p>'}
     ${last ? `<div class="exits">${last}</div>` : ''}
-    <div class="tiles3"><div><small>Tranzacții live</small><b>${log.length}</b></div><div><small>Pe plus</small><b>${log.length ? Math.round(wins / log.length * 100) + '%' : '–'}</b></div><div><small>Rezultat</small><b class="${sum >= 0 ? 'pos' : 'neg'}">${log.length ? pct(sum) : '–'}</b></div></div>
+    ${st.n < Stats.MIN_SAMPLE ? `<p class="warnline">EȘANTION INSUFICIENT — ${st.n} din ${Stats.MIN_SAMPLE} tranzacții. Nu se poate trage o concluzie.</p>` : ''}
+    <div class="tiles3"><div><small>Net (${st.n} tranz.)</small><b class="${st.net >= 0 ? 'pos' : 'neg'}">${st.n ? usd(st.net) : '–'}</b></div><div><small>Medie / tranz.</small><b class="${(st.expUsdt || 0) >= 0 ? 'pos' : 'neg'}">${st.expUsdt == null ? '–' : usd(st.expUsdt)}</b></div><div><small>Profit factor</small><b>${num(st.pf)}</b></div></div>
+    <div class="tiles3" style="margin-top:8px"><div><small>Scădere maximă</small><b class="neg">${st.n ? '−' + st.maxDD.toFixed(2) : '–'}</b></div><div><small>Serie pierderi</small><b>${st.lossStreak}</b></div><div><small>Câștigătoare</small><b>${st.winRate == null ? '–' : Math.round(st.winRate * 100) + '%'}</b></div></div>
   </div>`;
 }
 function renderCompass() {
@@ -737,13 +736,47 @@ function renderAzi() {
   }
 }
 
+const num = (x, d = 2) => x == null ? '–' : x === Infinity ? '∞' : x.toFixed(d);
+function sampleBanner(n) {
+  if (n < Stats.MIN_SAMPLE) return `<div class="verdict warn"><b>EȘANTION INSUFICIENT — NU SE POATE TRAGE O CONCLUZIE</b><div class="bar"><i style="width:${n / Stats.MIN_SAMPLE * 100}%"></i></div><small>${n} din minimum ${Stats.MIN_SAMPLE} tranzacții. Orice cifră de mai jos e încă zgomot.</small></div>`;
+  if (n < Stats.GOOD_SAMPLE) return `<div class="verdict"><b>Eșantion mic: ${n} tranzacții</b><small>Cifrele încep să spună ceva, dar sub ${Stats.GOOD_SAMPLE} tranzacții pot încă înșela.</small></div>`;
+  return '';
+}
+// Monte Carlo pe blocuri: doar informativ. Nu deblochează nimic și nu e dovadă de profit.
 function verdict(st) {
+  if (!st.ci) return '';
   const L = S.settings.leverage;
-  if (st.n < P.MIN_TRADES_VERDICT) return `<div class="verdict"><b>Verdict: încă nu se poate spune</b><div class="bar"><i style="width:${st.n / P.MIN_TRADES_VERDICT * 100}%"></i></div><small>${st.n} din ${P.MIN_TRADES_VERDICT} tranzacții minime pentru testul Monte Carlo (ținta de încredere: ${P.TARGET_TRADES}).</small></div>`;
-  const [lo, hi] = st.ci;
-  return st.ready
-    ? `<div class="verdict ok"><b>Intervalul Monte Carlo e peste zero (informativ, nu e dovadă de profit)</b><small>${pct(lo * L)} … ${pct(hi * L)} pe tranzacție la x${L}. ${st.n < P.TARGET_TRADES ? `Încă sub ținta de ${P.TARGET_TRADES} tranzacții.` : ''}</small></div>`
-    : `<div class="verdict"><b>Încă nu e sigur că nu e noroc</b><small>Interval 90%: ${pct(lo * L)} … ${pct(hi * L)} pe tranzacție la x${L}. Zero e încă în interval.</small></div>`;
+  return `<div class="verdict"><b>Monte Carlo pe blocuri (informativ)</b><small>Interval 90% pentru media pe tranzacție: ${pct(st.ci.lo * L)} … ${pct(st.ci.hi * L)} din marjă la x${L} (${st.ci.iterations} reeșantionări, blocuri de ${st.ci.block} tranzacții consecutive). ${st.ci.lo > 0 ? 'Intervalul e peste zero, dar nu e o dovadă: piața se poate schimba.' : 'Zero e în interval: rezultatul se poate explica prin noroc.'}</small></div>`;
+}
+function perfPanel(st, label) {
+  const a = st.account, coin = st.byCoin.map(c => `<tr><td>${c.key}</td><td>${c.n}</td><td class="${cls(c.net)}">${usd(c.net)}</td></tr>`).join('');
+  const weeks = st.byWeek.map(w => `<tr><td>săpt. ${new Date(w.key).toLocaleDateString('ro-RO', { day: '2-digit', month: '2-digit' })}</td><td>${w.n}</td><td class="${cls(w.net)}">${usd(w.net)}</td></tr>`).join('');
+  return `${sampleBanner(st.n)}
+    <div class="card acct">
+      <div class="acc-h"><span>Cont simulat ${esc(label)}</span><small>pe ${st.n} tranzacții</small></div>
+      <div class="acc-big"><span>${a.start.toFixed(2)} USDT →</span> <b class="${cls(a.end - a.start)}">${a.end.toFixed(2)} USDT</b> <small class="${cls(a.end - a.start)}">${st.retOnStart == null ? '' : pct(st.retOnStart, 1)}</small></div>
+      <div class="kpis k4">
+        <div><small>Net</small><b class="${cls(st.net)}">${st.n ? usd(st.net) : '–'}</b></div>
+        <div><small>Medie / tranzacție</small><b class="${cls(st.expUsdt)}">${st.expUsdt == null ? '–' : usd(st.expUsdt)}</b><small>${st.expR == null ? '' : num(st.expR) + ' R'}</small></div>
+        <div><small>Profit factor</small><b>${num(st.pf)}</b></div>
+        <div><small>Scădere maximă</small><b class="${st.maxDD ? 'down' : ''}">${st.n ? '−' + st.maxDD.toFixed(2) : '–'}</b><small>${st.n ? pct(-st.maxDDpct, 1) : ''}</small></div>
+      </div>
+      <table class="mini">
+        <tr><td>Câștig mediu / pierdere medie</td><td><span class="up">${st.avgWin == null ? '–' : usd(st.avgWin)}</span> / <span class="down">${st.avgLoss == null ? '–' : usd(st.avgLoss)}</span></td></tr>
+        <tr><td>Cea mai lungă serie de pierderi</td><td>${st.lossStreak}</td></tr>
+        <tr><td>Tranzacții câștigătoare</td><td>${st.winRate == null ? '–' : Math.round(st.winRate * 100) + '%'} <small class="muted">(nu spune singur nimic)</small></td></tr>
+        <tr><td>Randament pe marja folosită</td><td class="${cls(st.retOnMargin)}">${st.retOnMargin == null ? '–' : pct(st.retOnMargin)}</td></tr>
+        <tr><td>Comisioane / slippage / funding</td><td>${usd(-st.fees)} / ${usd(-st.slip)} / ${usd(st.funding)}</td></tr>
+        <tr><td>Poziții deodată (max) / în aceeași direcție</td><td>${a.maxConcurrent} / ${a.maxSameDir}</td></tr>
+        <tr><td>Risc deschis maxim (până la stopuri)</td><td>${a.maxOpenRisk ? a.maxOpenRisk.toFixed(2) + ' USDT' : '–'}</td></tr>
+        ${st.scaled ? `<tr><td>Micșorate: sold liber sub marja setată</td><td>${st.scaled}</td></tr>` : ''}
+        ${st.skipped ? `<tr><td>Sărite: sold liber insuficient</td><td>${st.skipped}</td></tr>` : ''}
+      </table>
+      ${S.settings.margin > 0.25 * a.start ? `<p class="muted">Marja pe tranzacție (${S.settings.margin} USDT) e ${Math.round(S.settings.margin / a.start * 100)}% din soldul inițial. La x5, câteva stopuri la rând îți iau o parte mare din cont: de aici vine scăderea maximă mare.</p>` : ''}
+      ${a.maxSameDir >= 3 ? `<p class="muted">Ai avut ${a.maxSameDir} poziții deodată în aceeași direcție. Monedele crypto se mișcă de obicei împreună, deci riscul real e mai mare decât pare.</p>` : ''}
+      ${coin ? `<details><summary>Pe monede</summary><table class="mini"><tr><th>Monedă</th><th>Tranz.</th><th>Net</th></tr>${coin}</table></details>` : ''}
+      ${weeks ? `<details><summary>Pe săptămâni</summary><table class="mini"><tr><th>Perioadă</th><th>Tranz.</th><th>Net</th></tr>${weeks}</table></details>` : ''}
+    </div>`;
 }
 
 function renderAuto() {
@@ -778,12 +811,8 @@ function renderAuto() {
       <div class="seg" style="margin:0">${[2, 5].map(L => `<button data-lev="${L}" class="${s.leverage === L ? 'on' : ''}">x${L}</button>`).join('')}</div>
     </div>
     <div class="seg">${TRACK_IDS.map(t => `<button data-autotid="${t}" class="${t === autoTid ? 'on' : ''}">${TRACKS[t].name}</button>`).join('')}</div>
-    <div class="kpis">
-      <div><small>Tranzacții</small><b>${st.n}</b></div>
-      <div><small>Câștigătoare</small><b>${st.n ? Math.round(st.wins / st.n * 100) + '%' : '–'}</b></div>
-      <div><small>Rezultat</small><b class="${cls(st.usdt)}">${st.n ? usd(st.usdt) : '–'}</b></div>
-    </div>
-    ${st.n ? `<p class="note">Costuri pe ${st.n} tranzacții: brut ${usd(st.gross)} · comisioane ${usd(-st.fees)} · slippage ${usd(-st.slip)} · funding ${usd(st.funding)}. Scenariu: ${esc(SLIP_TXT[Pilot.costs(s).slipName])}</p>` : ''}
+    ${perfPanel(st, T.label)}
+    ${st.n ? `<p class="note">Brut ${usd(st.gross)}, apoi comisioane, slippage și funding. Scenariu: ${esc(SLIP_TXT[Pilot.costs(s).slipName])} Sold inițial ${balance()} USDT, marjă ${s.margin} USDT pe tranzacție (se schimbă din Profil).</p>` : ''}
     ${st.old ? `<p class="note">${st.old} tranzacții mai vechi au fost simulate fără slippage și funding: rămân în istoric, dar nu intră în statistică.</p>` : ''}
     ${verdict(st)}
     ${T.real ? '' : '<p class="note">Experiment 15m: aceleași reguli, statistică separată. Arată dacă intervalul mai scurt merge, dar nu descuie banii reali.</p>'}
@@ -799,9 +828,14 @@ function renderProfil() {
     <div class="card">
       <label class="f" style="margin-top:0">Marjă virtuală pe tranzacție (USDT)</label>
       <input id="margin" type="number" min="10" step="10" value="${s.margin}">
+      <label class="f">Sold inițial al contului simulat (USDT)</label>
+      <input id="balance" type="number" min="10" step="10" value="${balance()}">
       <label class="f">Comision pe execuție (%, din valoarea notională)</label>
       <input id="feeRate" type="number" min="0" max="0.5" step="0.005" value="${+(Pilot.costs(s).fee * 100).toFixed(4)}">
-      <small class="muted">Implicit 0,05% (presupunere). Verifică rata din contul tău Pionex pentru futures și pune-o aici.</small>
+      <small class="muted">Taker: ordine de piață și stop-loss. Pionex futures, fără VIP: 0,05%.</small>
+      <label class="f">Comision ordine limită (maker, %)</label>
+      <input id="feeMaker" type="number" min="0" max="0.5" step="0.005" value="${+(Pilot.costs(s).feeMaker * 100).toFixed(4)}">
+      <small class="muted">Folosit la profitul parțial și la ținta Rapid. Pionex futures, fără VIP: 0,02%.</small>
       <label class="f">Slippage (scenariu)</label>
       <div class="seg" style="margin:0">${Object.keys(Pilot.SLIPPAGE).map(k => `<button data-slip="${k}" class="${Pilot.costs(s).slipName === k ? 'on' : ''}">${SLIP_NAME[k]}</button>`).join('')}</div>
       <small class="muted">${esc(SLIP_TXT[Pilot.costs(s).slipName])}</small>
@@ -1012,6 +1046,8 @@ document.addEventListener('click', async e => {
   if (b.dataset.act === 'reset' && confirm('Ștergi toate pozițiile și istoricul simulării?')) { S = defaults(); save(); refresh(); }
 });
 document.addEventListener('change', async e => {
+  if (e.target.id === 'balance') { S.settings.balance = Math.max(10, +e.target.value || 100); save(); }
+  if (e.target.id === 'feeMaker') { const v = +e.target.value; if (v >= 0 && v <= 0.5) { S.settings.feeMaker = v / 100; save(); } }
   if (e.target.id === 'feeRate') { const v = +e.target.value; if (v >= 0 && v <= 0.5) { S.settings.feeRate = v / 100; save(); } }
   if (e.target.id === 'funding8h') { const v = +e.target.value; if (Math.abs(v) <= 1) { S.settings.funding8h = v / 100; save(); } }
   if (e.target.id === 'margin') { S.settings.margin = Math.max(10, +e.target.value || 100); save(); }
@@ -1023,17 +1059,17 @@ document.addEventListener('change', async e => {
   }
 });
 function exportCsv() {
-  const head = 'pista,model,simbol,directie,levier,marja,reguli,deschis,inchis,pret_semnal,intrare_trigger,intrare_executie,iesire_trigger,iesire_executie,motiv,ore,brut_usdt,comision_usdt,slippage_usdt,funding_usdt,net_usdt,net_pe_marja_pct,sursa,interval';
+  const head = 'pista,model,simbol,directie,levier,marja,reguli,deschis,inchis,pret_semnal,intrare_trigger,intrare_executie,iesire_trigger,iesire_executie,motiv,ore,brut_usdt,comision_usdt,slippage_usdt,funding_usdt,net_usdt,net_pe_marja_pct,rezultat_R,sursa,interval';
   const u = (r, k) => r[k] == null ? '' : (r[k] * r.margin).toFixed(4);
   const lines = allLog().map(r => [r.track || 'h1', r.model || 'vechi', r.sym, r.side, r.leverage, r.margin, r.rules, new Date(r.openedAt).toISOString(), new Date(r.closedAt).toISOString(),
-    r.signalPrice ?? '', r.entryTrigger ?? '', r.entry, r.exitTrigger ?? '', r.exit, r.reason, r.hours, u(r, 'gross'), u(r, 'fees'), u(r, 'slip'), u(r, 'funding'), (r.net * r.margin).toFixed(4), (r.net * 100).toFixed(4), r.src || '', r.iv || ''].join(','));
+    r.signalPrice ?? '', r.entryTrigger ?? '', r.entry, r.exitTrigger ?? '', r.exit, r.reason, r.hours, u(r, 'gross'), u(r, 'fees'), u(r, 'slip'), u(r, 'funding'), (r.net * r.margin).toFixed(4), (r.net * 100).toFixed(4), r.riskFrac ? (r.net / r.riskFrac).toFixed(3) : '', r.src || '', r.iv || ''].join(','));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([[head, ...lines].join('\n')], { type: 'text/csv' }));
   a.download = 'pilot-crypto-istoric.csv'; a.click();
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '14';
+var APP_VERSION = '15';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
