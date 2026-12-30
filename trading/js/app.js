@@ -814,14 +814,24 @@ const WF_SOURCES = [
 ];
 let wfState = { running: false, msg: '', err: null };
 let wfResult = (() => { try { return JSON.parse(localStorage.getItem(WF_KEY)); } catch (e) { return null; } })();
+// O pagină care eșuează (rețea, limită de cereri) se reîncearcă de 3 ori, cu pauză tot mai lungă.
+async function fetchJsonRetry(url, tries = 3) {
+  let err;
+  for (let k = 0; k < tries; k++) {
+    try {
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } catch (e) { err = e; await new Promise(res => setTimeout(res, 1500 * (k + 1))); }
+  }
+  throw err;
+}
 async function wfHistory(sym, from, until) {
   for (const url of WF_SOURCES) {
     try {
       const rows = [];
       for (let t = from; t < until;) {
-        const r = await fetch(url(sym, t), { cache: 'no-store' });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const page = (await r.json()).map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4] }));
+        const page = (await fetchJsonRetry(url(sym, t))).map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4] }));
         if (!page.length) break;
         rows.push(...page);
         t = page[page.length - 1].time + HOUR;
@@ -855,11 +865,14 @@ async function runWalkForward() {
   const scen = Object.keys(Pilot.SLIPPAGE), trades = Object.fromEntries(scen.map(k => [k, Object.fromEntries(CANDS.map(c => [c, []]))]));
   const info = { coins: [], missing: [], fundingKnown: 0, fundingEst: 0, invalid: 0, openAtEnd: 0, first: Infinity, last: 0 };
   try {
-    for (const sym of SYMBOLS) {
-      wfState.msg = `Citesc istoricul ${sym} (${SYMBOLS.indexOf(sym) + 1}/${SYMBOLS.length})…`; render();
+    // o monedă al cărei istoric n-a putut fi citit se mai încearcă o dată la final
+    const queue = SYMBOLS.map(sym => ({ sym, again: true }));
+    while (queue.length) {
+      const { sym, again } = queue.shift();
+      wfState.msg = `Citesc istoricul ${sym} (${SYMBOLS.indexOf(sym) + 1}/${SYMBOLS.length})${again ? '' : ', a doua încercare'}…`; render();
       let K;
-      try { K = await wfHistory(sym, from, until); } catch (e) { info.missing.push(sym); continue; }
-      if (K.length < 24 * 150) { info.missing.push(sym); continue; }
+      try { K = await wfHistory(sym, from, until); } catch (e) { K = null; }
+      if (!K || K.length < 24 * 150) { if (again) queue.push({ sym, again: false }); else info.missing.push(sym); continue; }
       const fm = await wfFunding(sym, from, until);
       wfState.msg = `Calculez semnalele ${sym}…`; render();
       await new Promise(r => setTimeout(r, 0));
@@ -932,6 +945,7 @@ function wfPanel() {
   const kept = x.trainExpR != null && x.testExpR != null ? (x.trainExpR <= 0 ? 'Pe antrenare media nu era pozitivă: nu era niciun avantaj de păstrat.' : x.testExpR <= 0 ? 'Pe test media a ieșit negativă: avantajul de pe antrenare nu s-a păstrat.' : `Pe test s-a păstrat ${Math.round(x.testExpR / x.trainExpR * 100)}% din media de pe antrenare.`) : '';
   const ci = x.ciR ? `Monte Carlo pe blocuri (informativ), interval 90% pentru media pe tranzacție: ${num(x.ciR.lo)} … ${num(x.ciR.hi)} R. ${ciText(x.ciR)}` : '';
   return `${intro}
+    ${i.missing.length ? `<div class="verdict warn"><b>Lipsește istoricul pentru ${i.missing.join(', ')}</b><small>Testul a rulat fără ${i.missing.length === 1 ? 'această monedă' : 'aceste monede'}, deci nu e comparabil exact cu un test pe toate cele ${SYMBOLS.length}. Apasă „Refă testul walk-forward” când ai semnal bun.</small></div>` : ''}
     <div class="verdict"><b>Rezultat doar pe perioadele nevăzute · ${x.nFolds} luni de test</b><small><strong>${x.nAll} tranzacții</strong> în lunile de test, fiecare cu marja de ${R.margin} USDT: medie <strong class="${cls(x.expRAll)}">${num(x.expRAll)} R</strong>, net ${usd(x.netAll)}${x.nAll < Stats.MIN_SAMPLE ? ' · EȘANTION INSUFICIENT' : x.nAll < Stats.GOOD_SAMPLE ? ' · eșantion mic' : ''}. ${x.positiveFolds} din ${x.foldsWithTrades} luni cu tranzacții au ieșit pe plus. Media în R: antrenare ${num(x.trainExpR)}, test ${num(x.testExpR)}. ${kept} ${ci}</small></div>
     <p class="note">Mai jos, aceleași luni de test într-un cont simulat cu soldul tău: o tranzacție nouă se face doar dacă mai e sold liber pentru marjă.</p>
     ${perfPanel(p, 'walk-forward · ' + SLIP_NAME[R.main].toLowerCase())}
@@ -1237,7 +1251,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '18';
+var APP_VERSION = '19';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
