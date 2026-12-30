@@ -1099,7 +1099,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v13 (aplicația se numește Dirijor AI Editare Video; cuvinte întregi la tăieturi, reluări după pauză).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v14 (secundele cuvintelor potrivite pe sunet, ca tăieturile să cadă exact pe greșeli; începuturile abandonate se taie).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1162,13 +1162,13 @@ async function runAuto(ids, extra = {}) {
       const talk = items.filter(it => it.analysis.ratio > 0.3 && it.analysis.audio);
       for (let i = 0; i < talk.length; i++) {
         const cached = project.analysis[talk[i].media.id];
-        if (cached && cached.v === 2 && cached.lang === o.lang && cached.quality === o.quality && cached.transcript) {
+        if (cached && cached.v === 3 && cached.lang === o.lang && cached.quality === o.quality && cached.transcript) {
           talk[i].analysis.transcript = cached.transcript.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })), text: applyFixes(c.text) }));
           continue;
         }
         try {
           const tr = await transcribe(talk[i].analysis.audio, o.lang, s => busy(talk.length > 1 ? `${s} (${i + 1}/${talk.length})` : s, null), o.quality);
-          project.analysis[talk[i].media.id] = { v: 2, lang: o.lang, quality: o.quality, transcript: tr.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })) })) };
+          project.analysis[talk[i].media.id] = { v: 3, lang: o.lang, quality: o.quality, transcript: tr.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })) })) };
           tr.forEach(c => { c.text = applyFixes(c.text); });
           talk[i].analysis.transcript = tr;
         } catch (e) {
