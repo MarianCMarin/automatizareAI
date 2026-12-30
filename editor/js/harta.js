@@ -95,20 +95,27 @@ export function drawMap(ctx, W, H, t, presetId, d) {
   const cmp = S.compare && t < S.compare.until ? clamp(Math.min((t - S.compare.t) / 0.45, (S.compare.until - t) / 0.45), 0, 1) : 0;
   // cât de jos a coborât harta: 0 = ascunsă (tu pe tot ecranul), 1 = sus, pe 56% din ecran
   let mv = 0; for (const [a, b] of m.on) if (t > a && t < b + 0.5) mv = Math.max(mv, Math.min(eIO((t - a) / 0.45), eIO((b + 0.5 - t) / 0.5)));
+  // după îndemn (linkul), harta rămâne până la final: ea e finalul
+  if (S.cta && t > S.cta.t) mv = Math.max(mv, eIO((t - S.cta.t + 0.25) / 0.45));
   if (t < 2.3) mv = 0;
-  const k = Math.max(mv, cmp), MH = H * (0.5625 + 0.4375 * eIO(cmp));
-  // tu: coborât sub hartă, cu o apropiere lentă
+  // harta strânsă: 42% din ecran; sub ea tu, cu capul întreg și puțin loc deasupra
+  const k = Math.max(mv, cmp), MH = H * (0.42 + 0.58 * eIO(cmp));
   if (cmp < 0.999) {
     const z = 1.04 + 0.03 * ((t % 7) / 7), ay = H * 0.68;
-    x.save(); x.translate(W / 2, ay + k * H * 0.27); x.scale(z, z); x.translate(-W / 2, -ay); d.drawFull(); x.restore();
+    x.save(); x.translate(W / 2, ay + k * H * 0.17); x.scale(z, z); x.translate(-W / 2, -ay); d.drawFull(); x.restore();
   }
   if (k > 0.001) {
-    const s = Math.min(W / 540, H / 960), ox = (W - 540 * s) / 2;
+    const s = cmp > 0.5 ? Math.min(W / 540, H / 960) : Math.min(W / 540, MH / 500), ox = (W - 540 * s) / 2;
     x.save(); x.translate(0, -(1 - k) * MH);
     x.fillStyle = PET; x.fillRect(0, 0, W, MH);
     const g = x.createRadialGradient(W * 0.3, MH * 0.2, 0, W * 0.5, MH * 0.4, W); g.addColorStop(0, 'rgba(255,170,110,.14)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W, MH);
     x.fillStyle = 'rgba(255,255,255,.05)'; for (let i = 20 * s; i < W; i += 30 * s) for (let j = 20 * s; j < MH; j += 30 * s) x.fillRect(i, j, 2 * s, 2 * s);
     x.save(); x.translate(ox, 0); x.scale(s, s);
+    // tabla nu stă pe loc: o cameră care plutește încet și se apropie scurt de fiecare piesă nouă
+    const last = m.ev.filter(e => e.t <= t && !e.quiet).pop(), kick = last ? 0.035 * (1 - eOut((t - last.t) / 0.5)) : 0;
+    const zb = 1 + 0.025 * Math.sin(t * 0.45) + kick;
+    x.translate(270, 250); x.scale(zb, zb); x.rotate(0.006 * Math.sin(t * 0.37)); x.translate(-270 + 6 * Math.sin(t * 0.6), -250 + 4 * Math.sin(t * 0.8));
+    BOB = t;
     if (cmp > 0.5) drawCompare(x, S, t, MH / s); else drawBoard(x, S, t);
     x.restore();
     if (cmp < 0.5) { x.fillStyle = CORAL; x.fillRect(0, MH - 3 * s, W, 6 * s); }
@@ -116,14 +123,16 @@ export function drawMap(ctx, W, H, t, presetId, d) {
   }
   // titlul de la început îl desenează regia film (aceeași ca până acum)
   if (d.title && t < 2.2) drawFilm(ctx, W, H, t, presetId, { ...d, scenes: [], drawFull: () => {} });
-  const capY = cmp > 0.5 ? 0.88 : 0.6 + (0.04) * k;
+  // subtitrarea nu stă pe față: jos, pe piept, cât timp harta e sus
+  const capY = cmp > 0.5 ? 0.9 : 0.6 + 0.27 * k;
   return { capY, title: !!d.title, nocap: false };
 }
 
 function glow(x, on) { x.shadowColor = on ? 'rgba(255,107,74,.75)' : 'transparent'; x.shadowBlur = on ? 22 : 0; }
 function person(x, cx, cy, s, col) { x.fillStyle = col; x.beginPath(); x.arc(cx, cy - s * 0.35, s * 0.28, 0, 7); x.fill(); x.beginPath(); x.arc(cx, cy + s * 0.42, s * 0.5, Math.PI, 0); x.fill(); }
+let BOB = 0;
 function node(x, cx, cy, label, sub, hi, col, sc = 1) {
-  x.save(); x.translate(cx, cy); x.scale(sc, sc);
+  x.save(); x.translate(cx, cy + 4 * Math.sin(BOB * 1.4 + cx * 0.02)); x.scale(sc, sc);
   const W = 150, H = 132;
   glow(x, hi); x.fillStyle = PET2; rr(x, -W / 2, -H / 2, W, H, 18); x.fill(); glow(x, false);
   x.lineWidth = 3; x.strokeStyle = hi ? CORAL : LINE; rr(x, -W / 2, -H / 2, W, H, 18); x.stroke();
@@ -135,7 +144,7 @@ function node(x, cx, cy, label, sub, hi, col, sc = 1) {
 function tag(x, tx, ty, t, hi, w) { x.font = FONT(700, 17); glow(x, hi); x.fillStyle = hi ? CORAL : '#1E4744'; rr(x, tx - w / 2, ty - 16, w, 32, 16); x.fill(); glow(x, false); x.fillStyle = hi ? '#fff' : CREAM; x.textAlign = 'center'; x.fillText(t, tx, ty + 6); }
 function card(x, cx, top, title, c, t, hiCard) {
   const W = 176, tags = c.tags.filter(g => g.t <= t), H = 58 + tags.length * 40;
-  x.save(); x.globalAlpha = eOut((t - c.t) / 0.3);
+  x.save(); x.globalAlpha = eOut((t - c.t) / 0.3); x.translate(0, 3 * Math.sin(BOB * 1.1 + cx * 0.03) + 30 * (1 - eOut((t - c.t) / 0.4)));
   glow(x, hiCard); x.fillStyle = CREAM; rr(x, cx - W / 2, top, W, H, 14); x.fill(); glow(x, false);
   x.fillStyle = PET; x.font = FONT(900, 16); x.textAlign = 'center'; x.fillText(title, cx, top + 30);
   tags.forEach((g, i) => { x.save(); const p = pop(t, g.t); x.translate(cx, top + 62 + i * 40); x.scale(p, p); tag(x, 0, 0, g.label, !g.quiet && hot(t, g.t), 150); x.restore(); });

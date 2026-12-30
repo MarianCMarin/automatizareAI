@@ -291,6 +291,8 @@ function draw(t) {
   const getImg = id => { const m = media.get(id); return m && m.img; };
   let L = styled ? layoutAt(project.scenes, t, project.styleId) : null;
   let film = null;
+  // la Hartă nu mai vine cartonașul de final peste ultimele cuvinte: finalul e harta cu îndemnul tău
+  if (fmt === 'harta') L = null;
   if ((fmt === 'film' || fmt === 'harta') && !(L && (L.scene.type === 'end' || (fmt === 'film' && (L.mode === 'phone' || L.dark))))) {
     // regia de pe laptop: tu plin / cartonaș sus / tu ieșit din cadru, schimbate la 2-3 s; subtitrările rămân
     const hook = (project.scenes || []).find(s => s.type === 'hook');
@@ -1118,7 +1120,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v20 (grafica nouă: harta care se construiește din ce spui, după planșa aprobată).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v21 (harta mai strânsă și în mișcare, capul tău întreg sub ea, scrisul pe piept, fără cartonașul de final).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1239,7 +1241,7 @@ async function runAuto(ids, extra = {}) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v20';
+const VERSION_TAG = 'v21';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }
