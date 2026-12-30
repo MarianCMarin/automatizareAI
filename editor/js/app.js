@@ -830,6 +830,9 @@ function openTool(tool, refresh) {
       <label class="toggle">Subtitrări automate (AI) <input type="checkbox" data-i="captions" ${o.captions ? 'checked' : ''}></label>
       <div class="lbl">Limba</div>${chips('lang', [['ro', 'Română'], ['en', 'English']], o.lang)}
       <div class="lbl">Calitatea subtitrărilor</div>${chips('quality', [['fast', 'Rapidă'], ['best', 'Cea mai bună (mai lent)']], o.quality)}
+      <div class="lbl">Ascultare exactă, cu fiecare reluare (ElevenLabs Scribe)</div>
+      <input type="password" data-i="eleven" value="${esc(elevenKey())}" placeholder="Lipește aici cheia de pe elevenlabs.io (API Keys)" autocomplete="off">
+      <p class="hint">${elevenKey() ? '✓ Cheia e pusă: ascult cu ElevenLabs Scribe, care scrie tot ce spui, cu fiecare reluare, la secundă. Folosește puțin din creditele ElevenLabs la fiecare montaj.' : 'Cu cheia ElevenLabs, reluările și bâlbele se aud și se taie corect.'}</p>
       <div class="lbl">Ascultare precisă în cloud (gratuit, Groq)</div>
       <input type="password" data-i="groq" value="${esc(groqKey())}" placeholder="Lipește aici cheia gratuită de pe console.groq.com" autocomplete="off">
       <p class="hint">${groqKey() ? '✓ Cheia e pusă: ascult cu Whisper mare, care aude româna corect. Fără internet, ascult pe telefon.' : 'Fără cheie ascult pe telefon (model mic, greșește uneori româna).'}</p>
@@ -863,6 +866,8 @@ function openTool(tool, refresh) {
     A['in:captions'] = v => setAutoOpts({ captions: v });
     A['in:autoExport'] = v => setAutoOpts({ autoExport: v });
     A['in:title'] = v => setAutoOpts({ title: v });
+    A['in:eleven'] = v => { try { localStorage.setItem('elevenKey', String(v).trim()); } catch (e) {} };
+    A['ch:eleven'] = () => refreshSheet();
     A['in:groq'] = v => { try { localStorage.setItem('groqKey', String(v).trim()); } catch (e) {} };
     A['ch:groq'] = () => refreshSheet();
     A.music = () => $('#fileMusic').click();
@@ -1134,7 +1139,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v39 (locurile unde un cuvânt ține prea mult sunt reascultate separat, ca reluările ascunse să fie scrise și tăiate).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v41 (ascultare cu ElevenLabs Scribe, care scrie fiecare reluare; fără cheia ei, Groq ca în v38).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1160,6 +1165,8 @@ function openTool(tool, refresh) {
 
 // ================= Auto =================
 const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'dirijor', speed: 1.1 };
+function elevenKey() { try { return localStorage.getItem('elevenKey') || ''; } catch (e) { return ''; } }
+const asrTag = () => elevenKey() ? '+scribe' : groqKey() ? '+cloud' : '';
 function groqKey() { try { return localStorage.getItem('groqKey') || ''; } catch (e) { return ''; } }
 function autoOpts() { try { const st = JSON.parse(localStorage.getItem('autoOpts') || '{}'); if (!st.q2) { st.q2 = 1; st.quality = 'best'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q3) { st.q3 = 1; if (!st.format || st.format === 'film') st.format = 'harta'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q4) { st.q4 = 1; if (!st.format || st.format === 'harta' || st.format === 'studio') st.format = 'dirijor'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q6) { st.q5 = st.q6 = 1; st.speed = 1.1; localStorage.setItem('autoOpts', JSON.stringify(st)); } return { ...AUTO_DEF, ...st }; } catch (e) { return { ...AUTO_DEF }; } }
 function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
@@ -1198,13 +1205,13 @@ async function runAuto(ids, extra = {}) {
       const talk = items.filter(it => it.analysis.ratio > 0.3 && it.analysis.audio);
       for (let i = 0; i < talk.length; i++) {
         const cached = project.analysis[talk[i].media.id];
-        if (cached && cached.v === 6 && cached.lang === o.lang && cached.quality === o.quality + (groqKey() ? '+cloud' : '') && cached.transcript) {
+        if (cached && cached.v === 8 && cached.lang === o.lang && cached.quality === o.quality + asrTag() && cached.transcript) {
           talk[i].analysis.transcript = cached.transcript.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })), text: applyFixes(c.text) }));
           continue;
         }
         try {
           const tr = await transcribe(talk[i].analysis.audio, o.lang, s => busy(talk.length > 1 ? `${s} (${i + 1}/${talk.length})` : s, null), o.quality);
-          project.analysis[talk[i].media.id] = { v: 6, lang: o.lang, quality: o.quality + (groqKey() ? '+cloud' : ''), mode: window.__asrMode || '', transcript: tr.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })) })) };
+          project.analysis[talk[i].media.id] = { v: 8, lang: o.lang, quality: o.quality + asrTag(), mode: window.__asrMode || '', transcript: tr.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })) })) };
           tr.forEach(c => { c.text = applyFixes(c.text); });
           talk[i].analysis.transcript = tr;
         } catch (e) {
@@ -1217,7 +1224,7 @@ async function runAuto(ids, extra = {}) {
     busy('Fac montajul…', 1);
     const r = direct({ items, music, musicBeats, options: { ...o, preset, takeChoice: project.takeChoice || {} }, timeline: timelineFn });
     // raportul montajului: ce s-a auzit (cuvânt cu secunda lui), ce s-a tăiat și ce a rămas; se trimite din ✨ Auto
-    lastRun = { app: VERSION_TAG, when: new Date().toISOString(), heardMode: (window.__asrMode || ''), error: asrErr, options: { style: o.style, format: o.format, quality: o.quality, lang: o.lang },
+    lastRun = { app: VERSION_TAG, when: new Date().toISOString(), heardMode: (window.__asrMode || ''), error: asrErr || window.__asrErr || '', options: { style: o.style, format: o.format, quality: o.quality, lang: o.lang },
       media: items.map(it => ({ id: it.media.id, name: it.media.name, dur: it.media.duration, speech: (it.analysis.segments || []).map(x => x.map(v => +v.toFixed(2))),
         sentences: (it.analysis.transcript || []).map(c => ({ text: c.text, s: +(+c.s).toFixed(2), e: +(+c.e).toFixed(2), w: (c.w || []).map(x => [x.w, +x.s.toFixed(2), +x.e.toFixed(2), x.cut ? 1 : 0]) })) })),
       clips: r.clips.map(c => [c.mediaId, +c.in.toFixed(2), +c.out.toFixed(2)]), takes: (r.takes || []).map(g => g.items.map(i => [+i.s.toFixed(2), +i.e.toFixed(2), i.text])) };
@@ -1256,7 +1263,7 @@ async function runAuto(ids, extra = {}) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v39';
+const VERSION_TAG = 'v41';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }
