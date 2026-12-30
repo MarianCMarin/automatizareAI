@@ -146,3 +146,6 @@ nav button.on { color:var(--acc); border-color:rgba(46,229,157,.45); background:
 .entry .tag { font-size:12px; color:var(--mut); }
 .entry .ep { display:flex; justify-content:space-between; margin:8px 0 6px; font-size:12px; color:var(--mut); } .entry .ep b { font-size:15px; color:var(--txt, #e6ebf5) }
 .entry .ep b.neg { color:#ff5c7a } .entry .ep b.pos { color:#2ee59d }
+.entry.act .todo { margin:4px 0 0; font-size:14px; line-height:1.45; } .entry.act .todo .pos { color:#2ee59d } .entry.act .todo .neg { color:#ff5c7a }
+.exits { border:1px solid var(--line); border-radius:14px; padding:6px 12px; margin-bottom:10px; }
+.exit { padding:6px 0; font-size:13px; border-bottom:1px solid var(--line); } .exit:last-child { border-bottom:0 } .exit .pos { color:#2ee59d } .exit .neg { color:#ff5c7a }
