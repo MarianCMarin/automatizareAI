@@ -4,7 +4,7 @@
 import { PRESETS, draw, keywordIndex } from './styles.js';
 const { ease, clamp, FONT, SERIF, rr, icon, wrap, appear, countUp } = draw;
 
-export const FORMATS = { film: 'Film (regia de pe laptop)', clasic: 'Clasic (tu pe tot ecranul)', studio: 'Studio (sus ilustrația, jos tu)', panou: 'Panou (fraza sus, panoul ideii, tu jos)', lista: 'Listă (tu în cadru, ideile numerotate)' };
+export const FORMATS = { harta: 'Hartă (povestea desenată pe tablă)', film: 'Film (regia de pe laptop)', clasic: 'Clasic (tu pe tot ecranul)', studio: 'Studio (sus ilustrația, jos tu)', panou: 'Panou (fraza sus, panoul ideii, tu jos)', lista: 'Listă (tu în cadru, ideile numerotate)' };
 // fundalul Dirijor rămâne mereu petrol (regia de pe laptop, 15.12: maroul iese din brand); variază doar tonul, cald sau rece
 const PETROL = ['#0B2A29', '#0A2430', '#12302A', '#0D2B33', '#152A26'];
 const VIS = ['card', 'photo', 'concept', 'fact', 'steps', 'kw', 'quote', 'phone'];
