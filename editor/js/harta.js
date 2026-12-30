@@ -25,14 +25,18 @@ export function buildMap(words) {
   const add = (t, k, o = {}) => { const id = k + (o.owner ? ':' + o.owner : '') + (o.label ? ':' + o.label : ''); if (has.has(id)) return; has.add(id); ev.push({ t, k, ...o }); };
   // propozițiile, ca să știm cui îi aparține ce (TU sau CELĂLALT)
   const sents = [[]]; (words || []).forEach(w => { sents[sents.length - 1].push(w); if (/[.!?]$/.test(w.w)) sents.push([]); });
-  let other = false, lastOwner = 'tu', youAI = false;
+  let other = false, lastOwner = 'tu', youAI = false, tuSub = '';
+  const firstS = sents.find(s => s.length);
   for (const s of sents) {
-    if (!s.length) continue;
+    if (!s.length || s === firstS) continue; // prima frază e titlul, scris sus
+
     // „ai” mic e persoana a II-a („ai putea”); „AI” mare e inteligența artificială
     const you = s.some(w => w.w.replace(/[^\p{L}]/gu, '') !== 'AI' && YOU.test(bare(w.w)));
     let owner = you ? 'tu' : lastOwner;
     s.forEach((w, i) => {
       const b = bare(w.w), t = w.t, nx = s[i + 1] ? bare(s[i + 1].w) : '', nx2 = s[i + 2] ? bare(s[i + 2].w) : '';
+      if (b === 'editor' && nx) tuSub = 'editor ' + nx;
+      if ((YOU.test(b) && w.w.replace(/[^\p{L}]/gu, '') !== 'AI') || b === 'editor') add(t, 'tu');
       if (/^clien/.test(b)) { add(t, 'tu'); add(t, 'client'); }
       // „mai primește o ofertă”, „omul respectiv”, „concurentul”: intră celălalt
       if (/^(concurent|celalalt|altcineva|respectiv)/.test(b) || (/^ofert/.test(b) && has.has('client') && !other && /primest|primeste|vine|primesc/.test(s.map(x => bare(x.w)).join(' ')))) {
@@ -57,10 +61,30 @@ export function buildMap(words) {
     });
   }
   ev.sort((a, b) => a.t - b.t);
+  // camera hărții: se mută pe piesa nouă sau pe cea despre care vorbești; niciodată mai mult de 3 s pe loc
+  const cam = [{ t: 0, p: 'all' }];
+  const keyOf = e => e.k === 'tag' || e.k === 'card' || e.k === 'count' ? 'card' + e.owner : e.k === 'ai' ? 'ai' + e.owner : e.k;
+  ev.forEach(e => { if (!e.quiet && e.k !== 'compare') cam.push({ t: e.t, p: keyOf(e) }); });
+  const seen = k => t => ev.some(e => keyOf(e) === k && e.t <= t);
+  (words || []).forEach(w => {
+    if (firstS && w.t <= firstS[firstS.length - 1].t) return;
+    const b = bare(w.w);
+    if (/^clien/.test(b) && seen('client')(w.t - 0.01)) cam.push({ t: w.t, p: 'client' });
+    if (/^(celalalt|omul|respectiv|concurent)/.test(b) && seen('other')(w.t)) cam.push({ t: w.t, p: 'other' });
+    if (/\?$/.test(w.w)) cam.push({ t: w.t, p: 'all' });
+  });
+  cam.sort((a, b) => a.t - b.t);
+  const cm = [];
+  cam.forEach(c => { const l = cm[cm.length - 1]; if (l && (c.t - l.t < 0.9 || c.p === l.p)) return; cm.push(c); });
+  const endT = words && words.length ? words[words.length - 1].t + 1.5 : 0;
+  for (let i = 0; i < cm.length; i++) {
+    const nt = i + 1 < cm.length ? cm[i + 1].t : endT;
+    if (nt - cm[i].t > 3.2 && cm[i].t > 0) { const lastF = [...cm.slice(0, i + 1)].reverse().find(c => c.p !== 'all'); cm.splice(i + 1, 0, { t: cm[i].t + 3, p: cm[i].p === 'all' ? (lastF ? lastF.p : 'all') : 'all' }); }
+  }
   // momentele în care harta e pe ecran: de la o piesă nouă, cel puțin 3,5 s; se retrage după 4,5 s fără nimic nou
   const on = [];
   ev.forEach(e => { const l = on[on.length - 1]; if (l && e.t - l[1] < 4.5) l[1] = Math.max(l[1], e.t + 3.5); else on.push([e.t - 0.25, e.t + 3.5]); });
-  const r = { ev, on, ok: ev.filter(e => !e.quiet).length >= 4 && has.has('client') };
+  const r = { ev, on, cam: cm, tuSub, hookEnd: ev.length ? Math.max(2.2, ev[0].t - 0.1) : 3, ok: ev.filter(e => !e.quiet).length >= 4 && has.has('client') };
   r.youAI = youAI;
   cache.set(words, r);
   return r;
@@ -88,44 +112,64 @@ function rr(x, X, Y, W, H, R) { x.beginPath(); x.moveTo(X + R, Y); x.arcTo(X + W
 const hot = (t, t0) => t0 != null && t - t0 < 1.6;
 const pop = (t, t0) => 0.6 + 0.4 * eOut((t - t0) / 0.3);
 
+const POS = { all: [270, 250, 1], tu: [150, 200, 1.18], client: [270, 200, 1.18], other: [400, 220, 1.18], cardtu: [170, 280, 1.18], cardother: [390, 300, 1.15], aiother: [330, 320, 1.15], aitu: [220, 290, 1.18], money: [200, 250, 1.15], clock: [400, 200, 1.18], cta: [300, 380, 1.15] };
+function camAt(m, t) {
+  let i = 0; while (i + 1 < m.cam.length && m.cam[i + 1].t <= t) i++;
+  const c1 = m.cam[i], c0 = m.cam[Math.max(0, i - 1)], f = eIO((t - c1.t) / 0.7);
+  const A = POS[c0.p] || POS.all, B = POS[c1.p] || POS.all;
+  const z = A[2] + (B[2] - A[2]) * f; let cx = A[0] + (B[0] - A[0]) * f, cy = A[1] + (B[1] - A[1]) * f;
+  cx = clamp(cx, 270 / z, 540 - 270 / z); cy = clamp(cy, 250 / z, 500 - 250 / z);
+  return { cx, cy, z };
+}
+function hookTitle(x, text, t, a) {
+  const ws = String(text || '').split(/\s+/).filter(Boolean); if (!ws.length) return;
+  const last = ws.pop().replace(/[.,!?]$/, '');
+  x.save(); x.globalAlpha = a; x.textAlign = 'center'; x.textBaseline = 'middle';
+  let fs = 46; const lines = () => { x.font = FONT(900, fs); const L = []; let cur = ''; for (const w of ws) { const tt = cur ? cur + ' ' + w : w; if (x.measureText(tt).width > 470 && cur) { L.push(cur); cur = w; } else cur = tt; } if (cur) L.push(cur); return L; };
+  let L = lines(); while (L.length > 3 && fs > 20) { fs -= 3; L = lines(); }
+  const lh = fs * 1.15, bh = fs * 1.35, total = L.length * lh + bh + 14, y0 = 250 - total / 2 + lh / 2;
+  L.forEach((l, i) => { const q = eOut((t - 0.08 * i) / 0.35); x.globalAlpha = a * q; x.fillStyle = '#fff'; x.fillText(l, 270, y0 + i * lh + (1 - q) * 14); });
+  const q = eOut((t - 0.35) / 0.35); x.globalAlpha = a * q; x.font = FONT(900, fs * 1.1);
+  const bw = x.measureText(last).width + 40, by = y0 + L.length * lh + 14;
+  x.fillStyle = CORAL; rr(x, 270 - bw / 2, by - bh / 2, bw, bh, 12); x.fill();
+  x.fillStyle = '#fff'; x.fillText(last, 270, by + 2);
+  x.restore();
+}
+
 export function drawMap(ctx, W, H, t, presetId, d) {
   const m = buildMap(d.words || []);
   if (!m.ok) return drawFilm(ctx, W, H, t, presetId, d);
   const x = ctx, S = stateAt(m, t);
   const cmp = S.compare && t < S.compare.until ? clamp(Math.min((t - S.compare.t) / 0.45, (S.compare.until - t) / 0.45), 0, 1) : 0;
-  // cât de jos a coborât harta: 0 = ascunsă (tu pe tot ecranul), 1 = sus, pe 56% din ecran
-  let mv = 0; for (const [a, b] of m.on) if (t > a && t < b + 0.5) mv = Math.max(mv, Math.min(eIO((t - a) / 0.45), eIO((b + 0.5 - t) / 0.5)));
-  // după îndemn (linkul), harta rămâne până la final: ea e finalul
-  if (S.cta && t > S.cta.t) mv = Math.max(mv, eIO((t - S.cta.t + 0.25) / 0.45));
-  if (t < 2.3) mv = 0;
-  // harta strânsă: 42% din ecran; sub ea tu, cu capul întreg și puțin loc deasupra
-  const k = Math.max(mv, cmp), MH = H * (0.42 + 0.58 * eIO(cmp));
+  // harta e sus tot videoul: la început, banda cu titlul; apoi tabla care se construiește
+  const k = 1, MH = H * (0.42 + 0.58 * eIO(cmp));
   if (cmp < 0.999) {
     const z = 1.04 + 0.03 * ((t % 7) / 7), ay = H * 0.68;
     x.save(); x.translate(W / 2, ay + k * H * 0.17); x.scale(z, z); x.translate(-W / 2, -ay); d.drawFull(); x.restore();
   }
-  if (k > 0.001) {
-    const s = cmp > 0.5 ? Math.min(W / 540, H / 960) : Math.min(W / 540, MH / 500), ox = (W - 540 * s) / 2;
-    x.save(); x.translate(0, -(1 - k) * MH);
-    x.fillStyle = PET; x.fillRect(0, 0, W, MH);
-    const g = x.createRadialGradient(W * 0.3, MH * 0.2, 0, W * 0.5, MH * 0.4, W); g.addColorStop(0, 'rgba(255,170,110,.14)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W, MH);
-    x.fillStyle = 'rgba(255,255,255,.05)'; for (let i = 20 * s; i < W; i += 30 * s) for (let j = 20 * s; j < MH; j += 30 * s) x.fillRect(i, j, 2 * s, 2 * s);
-    x.save(); x.translate(ox, 0); x.scale(s, s);
-    // tabla nu stă pe loc: o cameră care plutește încet și se apropie scurt de fiecare piesă nouă
-    const last = m.ev.filter(e => e.t <= t && !e.quiet).pop(), kick = last ? 0.035 * (1 - eOut((t - last.t) / 0.5)) : 0;
-    const zb = 1 + 0.025 * Math.sin(t * 0.45) + kick;
-    x.translate(270, 250); x.scale(zb, zb); x.rotate(0.006 * Math.sin(t * 0.37)); x.translate(-270 + 6 * Math.sin(t * 0.6), -250 + 4 * Math.sin(t * 0.8));
-    BOB = t;
-    if (cmp > 0.5) drawCompare(x, S, t, MH / s); else drawBoard(x, S, t);
+  const s = cmp > 0.5 ? Math.min(W / 540, H / 960) : Math.min(W / 540, MH / 500), ox = (W - 540 * s) / 2;
+  x.save(); x.beginPath(); x.rect(0, 0, W, MH); x.clip();
+  x.fillStyle = PET; x.fillRect(0, 0, W, MH);
+  const g = x.createRadialGradient(W * 0.3, MH * 0.2, 0, W * 0.5, MH * 0.4, W); g.addColorStop(0, 'rgba(255,170,110,.14)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W, MH);
+  x.save(); x.translate(ox, 0); x.scale(s, s);
+  BOB = t;
+  const hk = clamp((t - m.hookEnd) / 0.4, 0, 1);
+  if (cmp > 0.5) drawCompare(x, S, t, MH / s);
+  else {
+    // camera hărții: plutește încet și se mută pe piesa despre care vorbești
+    const c = camAt(m, t), zb = c.z * (1 + 0.012 * Math.sin(t * 0.5));
+    x.save(); x.translate(270, 250); x.scale(zb, zb); x.translate(-c.cx + 3 * Math.sin(t * 0.6), -c.cy + 2 * Math.sin(t * 0.8));
+    x.fillStyle = 'rgba(255,255,255,.05)'; for (let i = -300; i < 840; i += 30) for (let j = -300; j < 800; j += 30) x.fillRect(i, j, 2, 2);
+    if (hk > 0) { x.globalAlpha = hk; drawBoard(x, S, t, m); x.globalAlpha = 1; }
     x.restore();
-    if (cmp < 0.5) { x.fillStyle = CORAL; x.fillRect(0, MH - 3 * s, W, 6 * s); }
-    x.restore();
+    if (hk < 1 && d.title) hookTitle(x, d.title, t, 1 - hk);
   }
-  // titlul de la început îl desenează regia film (aceeași ca până acum)
-  if (d.title && t < 2.2) drawFilm(ctx, W, H, t, presetId, { ...d, scenes: [], drawFull: () => {} });
-  // subtitrarea nu stă pe față: jos, pe piept, cât timp harta e sus
-  const capY = cmp > 0.5 ? 0.9 : 0.6 + 0.27 * k;
-  return { capY, title: !!d.title, nocap: false };
+  x.restore();
+  if (cmp < 0.5) { x.fillStyle = CORAL; x.fillRect(0, MH - 3 * s, W, 6 * s); }
+  x.restore();
+  // subtitrarea nu stă pe față: jos, pe piept; nu apare cât timp titlul e sus
+  const capY = cmp > 0.5 ? 0.9 : 0.87;
+  return { capY, title: false, nocap: t < m.hookEnd };
 }
 
 function glow(x, on) { x.shadowColor = on ? 'rgba(255,107,74,.75)' : 'transparent'; x.shadowBlur = on ? 22 : 0; }
@@ -161,9 +205,19 @@ function aiBox(x, cx, cy, hi, label, t, t0) {
   x.restore();
 }
 const TUx = 95, CLx = 270, CEx = 445, NY = 120;
-function drawBoard(x, S, t) {
+function road(x, x1, y1, x2, y2, t0, t) {
+  const p = eOut((t - t0) / 0.7); if (p <= 0) return;
+  const X = x1 + (x2 - x1) * p, Y = y1 + (y2 - y1) * p;
+  x.save(); x.strokeStyle = 'rgba(143,179,174,.55)'; x.lineWidth = 6; x.lineCap = 'round'; x.setLineDash([2, 12]);
+  x.beginPath(); x.moveTo(x1, y1); x.lineTo(X, Y); x.stroke(); x.setLineDash([]);
+  if (p >= 1) { const q = (t * 0.45) % 1; x.fillStyle = CORAL; x.beginPath(); x.arc(x1 + (x2 - x1) * q, y1 + (y2 - y1) * q, 6, 0, 7); x.fill(); }
+  x.restore();
+}
+function drawBoard(x, S, t, m) {
   const otherGone = S.ai.tu != null || S.cta;
-  if (S.tu != null) node(x, TUx, NY, 'TU', S.ai.tu != null ? 'cu AI' : 'tu', hot(t, S.tu) && S.newest.tu < 1.6 && !S.client, null, pop(t, S.tu));
+  if (S.tu != null && S.client != null) road(x, TUx + 75, NY, CLx - 75, NY, Math.max(S.tu, S.client), t);
+  if (S.client != null && S.other != null && !otherGone) road(x, CEx - 75, NY, CLx + 75, NY, Math.max(S.client, S.other), t);
+  if (S.tu != null) node(x, TUx, NY, 'TU', S.ai.tu != null ? 'cu AI' : ((m && m.tuSub) || ''), hot(t, S.tu) && S.newest.tu < 1.6 && !S.client, null, pop(t, S.tu));
   if (S.client != null) node(x, CLx, NY, 'CLIENTUL', '', hot(t, S.client), null, pop(t, S.client));
   if (S.other != null && !otherGone) {
     node(x, CEx, NY, 'CELĂLALT', S.ai.other != null ? 'are AI' : 'altă ofertă', hot(t, S.other), '#9DB5B1', pop(t, S.other));
@@ -193,7 +247,7 @@ function drawBoard(x, S, t) {
     if (S.clock.keep) { x.fillStyle = CORAL; x.fillText('rămâne la fel', cx, cy + 62); }
   }
   if (S.cta) {
-    const p = pop(t, S.cta.t); x.save(); x.translate(CLx + 65, 432); x.scale(p, p);
+    const p = pop(t, S.cta.t) * (1 + 0.035 * Math.sin(t * 6)); x.save(); x.translate(CLx + 65, 432); x.scale(p, p);
     glow(x, true); x.fillStyle = CORAL; rr(x, -165, -32, 330, 64, 32); x.fill(); glow(x, false);
     x.fillStyle = '#fff'; x.font = FONT(900, 19); x.textAlign = 'center'; x.fillText(S.cta.label, 0, 7); x.restore();
   }
@@ -208,8 +262,9 @@ function drawCompare(x, S, t, Hs) {
   card(x, 140, top, 'OFERTA TA', a, t, false);
   const hb = card(x, 400, top, 'OFERTA LUI', b, t, true);
   x.font = FONT(900, 96); x.textAlign = 'center';
-  x.fillStyle = CREAM; x.fillText(String(a.tags.length), 140, top + 98 + 40 * a.tags.length + 40);
-  x.fillStyle = CORAL; x.fillText(String(b.tags.length), 400, top + hb + 110);
+  const cu = n => String(Math.max(1, Math.round(n * eOut((t - (S.compare ? S.compare.t : 0)) / 0.9))));
+  x.fillStyle = CREAM; x.fillText(cu(a.tags.length), 140, top + 98 + 40 * a.tags.length + 40);
+  x.fillStyle = CORAL; x.fillText(cu(b.tags.length), 400, top + hb + 110);
   x.font = FONT(700, 20); x.fillStyle = MUTE;
   x.fillText(a.tags.length === 1 ? 'serviciu' : 'servicii', 140, top + 98 + 40 * a.tags.length + 72);
   x.fillText(b.tags.length === 1 ? 'serviciu' : 'servicii', 400, top + hb + 142);
