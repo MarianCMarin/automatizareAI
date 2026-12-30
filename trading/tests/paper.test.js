@@ -54,6 +54,8 @@ ok(Pa.watch(flat.slice(0, 60), nowW) === null && Pa.status('BTC', acc0, null, no
 const op = b => ({ ...acc0, open: [{ sym: 'BTC', openedAt: T + b * MS }] }), cl = b => ({ ...acc0, taken: [{ sym: 'BTC', closedAt: T + b * MS }] });
 ok(Pa.status('BTC', op(129), w, nowW).k === 'INTRA' && Pa.status('BTC', op(128), w, nowW).k === 'TINE' && Pa.status('ETH', op(129), w, nowW).k === 'ASTEAPTA', 'INTRĂ doar în prima lumânare, apoi ȚINE');
 ok(Pa.status('BTC', cl(125), w, nowW).k === 'IESI' && Pa.status('BTC', cl(120), w, nowW).k === 'ASTEAPTA', 'IEȘI se vede 24 de ore');
+const three = ORD.map(s => ({ sym: s, openedAt: T, riskFrac: 0.05 })), a3 = Pa.account([], three, ORD), a3c = Pa.account(three.map(x => ({ ...x, closedAt: T + MS, reason: 'stop', net: -0.055 })), [], ORD);
+ok([a3, a3c].every(z => three.map(x => Pa.inAccount(z, x)).join() === 'true,true,false'), 'trei semnale deodată: se anunță doar cele două luate de cont, la intrare și la ieșire');
 const q2 = Pa.size(30, 0.05, 2), q5 = Pa.size(30, 0.05, 5), qn = Pa.size(q2.needBalance, 0.05, 2);
 ok(near(q2.amount, 3) && near(q5.amount, 3) && near(q2.loss, 0.15) && near(q5.loss, 0.15) && near(q2.margin, 1.5) && near(q5.margin, 0.6), 'levierul schimbă marja, nu pierderea la stop');
 ok(!q2.ok && qn.ok && near(Pa.size(1000, 0.001, 2).amount, 1000), `la 30 USDT poziția e sub minim; e nevoie de ~${Math.ceil(q2.needBalance)} USDT la stop de 5%`);

@@ -1,11 +1,12 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v23**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v24**.
 
 ## Ce face aplicația
-- **Ce dă:** semnale de intrare și de ieșire, Long și Short, pentru futures cu levier x2 sau x5 pe Pionex. Ordinele le pune Marian manual.
-- **Ce mai are:** grafic, 9 monede, busola pe 15 minute, linii de suport și rezistență, panou de intrări și modul Rapid (poziție ținută 15 minute, experimental).
-- **Strategia (pilot v5):**
+- **Ecranul principal (Azi):** INTRĂ LONG, ȚINE, IEȘI sau AȘTEAPTĂ pentru 9 monede, pe futures cu levier x2 sau x5, după regula Donchian 100 pe 4h, doar LONG. Totul e pe hârtie; vezi v23 mai jos.
+- **Rezultate:** pista pe hârtie, pornită la 31.12.2026, 00:00 UTC.
+- **Avansat:** semnalele vechi v5 (Long și Short), Rapid, busola și testele. Notificările lor sunt oprite implicit.
+- **Regulile vechi (pilot v5), doar în Avansat:**
   - trend după EMA200;
   - RSI14 care trece prin 40/60, confirmat de MACD;
   - stop la 1% dincolo de lumânarea semnalului;
@@ -116,6 +117,8 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - levierul (x2 sau x5) schimbă marja, nu riscul. La 30 USDT, poziția e de obicei sub minimul de ordin presupus (5 USDT), iar ecranul spune ce sold ar trebui;
    - **Rezultate** e pista pe hârtie; semnalele v5, Rapid și testele sunt în **Avansat**, iar notificările lor sunt oprite implicit;
    - Marian vrea futures cu levier, nu spot.
+
+   **v24 (corectură, regula e neschimbată):** notificările INTRĂ LONG și IEȘI vin doar pentru semnalele luate de cont. Înainte, la 3 semnale deodată, telefonul anunța și moneda pentru care ecranul spunea că nu e loc.
 5. **Etichete și Rapid.** ✅ Făcută în v18:
    - SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE în Azi, Semnale și notificări;
    - setup-ul nu mai e formulat ca recomandare;
