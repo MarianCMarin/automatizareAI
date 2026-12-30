@@ -44,7 +44,13 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - antrenare 90 de zile, test pe următoarele 30, pas de 30 de zile (8 luni de test);
    - candidatul se alege pe antrenare (cea mai bună medie în R, minimum 20 de tranzacții), altfel rămâne baza;
    - se raportează doar lunile de test; poarta rămâne blocată și doar informativă;
-   - **pe date reale încă nu e rulat**: mediul cloud nu ajunge la Binance, deci Marian îl pornește de pe telefon. Testat pe date simulate.
+   - **Primul rezultat pe date reale** (rulat de Marian pe 30.12.2026; x2, marjă 30, sold 30, scenariu de bază, 04.01–30.12.2026):
+     - 335 de tranzacții în 8 luni de test, cu media −0,16 R (net −56,62 USDT);
+     - doar 1 lună din 8 pe plus;
+     - Monte Carlo între −0,26 și −0,05 R, deci tot sub zero;
+     - pe antrenare media era −0,09 R;
+     - optimist −0,13 R, stresat −0,26 R.
+     Concluzie: regulile v5 pierd pe 1h după costuri, iar asta nu e ghinion. Orice variantă din Etapa 4 trebuie să bată acest −0,16 R pe lunile de test.
 4. **Variante A–G, testate separat față de bază (urmează).** Intră ca alți candidați în `walkForward()`, câte una pe rând. Exemple: filtru de volatilitate, sesiuni, ținte diferite.
 5. **Etichete și Rapid.** Etichetele SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE peste tot. Rapid marcat clar ca experiment.
 
