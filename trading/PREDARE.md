@@ -1,6 +1,6 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v21**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v22**.
 
 ## Ce face aplicația
 - **Ce dă:** semnale de intrare și de ieșire, Long și Short, pentru futures cu levier x2 sau x5 pe Pionex. Ordinele le pune Marian manual.
@@ -93,7 +93,15 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - squeeze + breakout, pe 4h și pe 1 zi;
    - funding extrem, pe 4h.
 
-   Același criteriu fix. Regulile sunt în SIMULARE.md. Tot în v21: la test, tranzacția aparține lunii în care s-a deschis. Rezultatul pe date reale: încă nerulat.
+   Același criteriu fix. Regulile sunt în SIMULARE.md. Tot în v21: la test, tranzacția aparține lunii în care s-a deschis.
+
+   Rezultatul real v21 (30.12.2026), pe ultimii 3 ani:
+   - niciuna nu trece criteriul;
+   - Donchian e pe plus după costuri la 5 din 6 teste: 4h D100 +0,29 R (488 de tranzacții), 1 zi D20 +0,29 R (93 de tranzacții);
+   - Monte Carlo atinge zero;
+   - squeeze și funding pierd pe 4h.
+
+   **v22:** butonul „Verifică pe anii vechi” rulează aceleași strategii pe 2020 – începutul testului principal, perioadă nefolosită până acum. Rezultatul real: încă nerulat.
 5. **Etichete și Rapid.** ✅ Făcută în v18:
    - SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE în Azi, Semnale și notificări;
    - setup-ul nu mai e formulat ca recomandare;
