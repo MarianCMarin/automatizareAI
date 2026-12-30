@@ -623,6 +623,17 @@ export function direct({ items, music, musicBeats, options, timeline }) {
       const wc = wordCuts(it.analysis.transcript);
       const vo = it.analysis.audio ? voiceMap(it.analysis.audio) : null;
       // tăietura cade în cel mai liniștit loc din preajmă: nu se mai aude o bucată de cuvânt ca o „trecere”
+      // reluări pe care nicio ascultare nu le scrie („care să îți… care să-ți” scris o singură dată):
+      // cuvântul ține mult mai mult decât ar trebui și are o pauză scurtă înăuntru; se taie până la pauză, rămâne reluarea
+      if (vo) {
+        const kw = []; (it.analysis.transcript || []).forEach(c => (c.w || []).forEach(x => { if (!x.cut) kw.push(x); }));
+        for (const x of kw) {
+          const n = key(x.w).join('').length, exp = 0.12 + 0.075 * n, d = x.e - x.s;
+          if (d < Math.max(0.6, exp * 1.8)) continue;
+          const dip = vo.lastDip(x.s + 0.2, x.e - Math.min(exp * 0.7, 0.35));
+          if (dip != null && dip - x.s > 0.3) wc.push([x.s - 0.02, dip]);
+        }
+      }
       if (vo) wc.forEach(c => { c[1] = vo.quietNear(c[1], 0.12); });
       // între două tăieturi apropiate nu rămâne o fărâmă de sunet (sub 0,3 s): se taie tot
       wc.sort((x, y) => x[0] - y[0]);
@@ -908,6 +919,12 @@ export function voiceMap(audio) {
       let best = t, bv = at(t);
       for (let x = t - w; x <= t + w; x += hop) { const v = (at(x - hop) + at(x) + at(x + hop)) / 3; if (v < bv - 1) { bv = v; best = x; } }
       return +best.toFixed(3);
+    },
+    // o pauză scurtă (≥0,1 s) în mijlocul unui cuvânt întins: acolo se termină prima încercare și începe reluarea
+    lastDip(a, b) {
+      let end = null, run = 0;
+      for (let x = a; x <= b; x += hop) { if (at(x) < thr) { run += hop; if (run >= 0.1) end = x; } else run = 0; }
+      return end;
     },
     onset(s, e) {
       const lim = Math.min(s + 0.9, e - 0.3);
