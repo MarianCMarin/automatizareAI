@@ -478,9 +478,9 @@ export function wordCuts(tr) {
   for (let i = 0; i < ws.length; i++) {
     if (ws[i].cut || !/(--|—|–)\s*$/.test(ws[i].w)) continue;
     let L = 0;
-    for (let n = Math.min(6, i); n >= 1; n--) {
+    for (let n = Math.min(12, i); n >= 1; n--) {
       if (i + n >= ws.length || ws[i - n].cut) continue;
-      if (ws[i].s - ws[i - n].e > 6) continue;
+      if (ws[i].s - ws[i - n].e > 8) continue;
       let ok = true;
       for (let q = 0; q < n && ok; q++) ok = like(cw(i - n + q), cw(i + 1 + q));
       if (ok) { L = n; break; }
