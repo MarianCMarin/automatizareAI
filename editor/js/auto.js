@@ -151,11 +151,11 @@ function wav16(pcm) {
 }
 // Fiecare bucată de vorbă, despărțită de următoarea printr-o pauză (oricât de scurtă), primește după ea
 // 0,8 s de liniște. Așa modelul mare nu mai poate lipi prima încercare de reluare: le aude separat și le scrie pe amândouă.
-export function padPauses(src, sr = 16000) {
+export function padPauses(src, sr = 16000, minQs = 0.12) {
   const { env, hop } = envelope(src, sr, 0.01);
   const sorted = Array.from(env).sort((x, y) => x - y);
   const floor = sorted[Math.floor(sorted.length * 0.1)], peak = sorted[Math.floor(sorted.length * 0.97)];
-  const thr = floor + 0.14 * (peak - floor), minQ = Math.round(0.12 / hop), pad = 0.06, gap = 0.8;
+  const thr = floor + 0.14 * (peak - floor), minQ = Math.max(2, Math.round(minQs / hop)), pad = 0.06, gap = 0.8;
   const pieces = []; let st = -1, q = 0;
   for (let i = 0; i <= env.length; i++) {
     const on = i < env.length && env[i] > thr;
@@ -181,49 +181,77 @@ export function padPauses(src, sr = 16000) {
   return { pcm: out, map, pieces: tab.length };
 }
 
+const GROQ = 'https://api.groq.com/openai/v1/audio/transcriptions';
+// trimite o bucată de sunet (16 kHz) și întoarce cuvintele cu punctuație, în secundele bucății trimise
+async function groqWords(pcm, lang, key, onStatus) {
+  const fd = new FormData();
+  fd.append('file', wav16(pcm), 'voce.wav');
+  fd.append('model', 'whisper-large-v3');
+  fd.append('language', lang === 'en' ? 'en' : 'ro');
+  fd.append('response_format', 'verbose_json');
+  fd.append('timestamp_granularities[]', 'word');
+  fd.append('timestamp_granularities[]', 'segment');
+  fd.append('temperature', '0');
+  // un început cu bâlbe și reluări îl face să scrie tot ce se spune, nu varianta „curățată”
+  fd.append('prompt', lang === 'en' ? 'Um, so… you, you know, I mean, I mean it.' : 'Ăă, deci… care să, care să-ți pregătească. Ești, ești bun.');
+  let r = await fetch(GROQ, { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
+  if (r.status === 429) {
+    const w = +(r.headers.get('retry-after') || 20);
+    onStatus && onStatus('Cloud ocupat, mai încerc în ' + Math.ceil(w) + ' s…');
+    await new Promise(f => setTimeout(f, Math.min(w, 60) * 1000));
+    r = await fetch(GROQ, { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
+  }
+  if (!r.ok) throw new Error('cloud ' + r.status + ' ' + (await r.text()).slice(0, 200));
+  const j = await r.json();
+  const part = (j.words || []).map(x => ({ w: (x.word || '').trim(), s: x.start, e: x.end })).filter(x => x.w);
+  // punctuația și literele mari vin din fraze: le pun pe cuvintele din aceeași frază
+  for (const g of j.segments || []) {
+    const inG = part.filter(x => x.s >= g.start - 0.05 && x.s < g.end - 0.01);
+    const toks = (g.text || '').trim().split(/\s+/).filter(Boolean);
+    if (!inG.length || !toks.length) continue;
+    if (toks.length === inG.length) inG.forEach((x, q) => { x.w = toks[q]; });
+    else { const p = (toks[toks.length - 1].match(/[.,!?…]+$/) || [''])[0]; if (p && !/[.,!?…]$/.test(inG[inG.length - 1].w)) inG[inG.length - 1].w += p; }
+  }
+  return part;
+}
+// cât ar trebui să țină un cuvânt rostit normal
+const expDur = w => 0.12 + 0.075 * key(w).join('').length;
+
 export async function transcribeCloud(audio, lang, key, onStatus) {
   onStatus && onStatus('Ascult ce se spune (Whisper mare, în cloud)…');
-  const { pcm, map } = padPauses(await to16k(audio));
+  const raw = await to16k(audio);
+  const { pcm, map } = padPauses(raw);
   const parts = pcm.length / 16000 > 600 ? splitQuiet(pcm, 16000, 300) : [[0, pcm.length]];
-  const ws = [];
+  let ws = [];
   for (const [a, b] of parts) {
-    const fd = new FormData();
-    fd.append('file', wav16(pcm.subarray(a, b)), 'voce.wav');
-    fd.append('model', 'whisper-large-v3');
-    fd.append('language', lang === 'en' ? 'en' : 'ro');
-    fd.append('response_format', 'verbose_json');
-    fd.append('timestamp_granularities[]', 'word');
-    fd.append('timestamp_granularities[]', 'segment');
-    fd.append('temperature', '0');
-    // un început cu bâlbe și reluări îl face să scrie tot ce se spune, nu varianta „curățată”
-    fd.append('prompt', lang === 'en' ? 'Um, so… you, you know, I mean, I mean it.' : 'Ăă, deci… care să, care să-ți pregătească. Ești, ești bun.');
-    let r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
-    if (r.status === 429) {
-      const w = +(r.headers.get('retry-after') || 20);
-      onStatus && onStatus('Cloud ocupat, mai încerc în ' + Math.ceil(w) + ' s…');
-      await new Promise(f => setTimeout(f, Math.min(w, 60) * 1000));
-      r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
-    }
-    if (!r.ok) throw new Error('cloud ' + r.status + ' ' + (await r.text()).slice(0, 200));
-    const j = await r.json(), off = a / 16000;
-    const part = (j.words || []).map(x => ({ w: (x.word || '').trim(), s: x.start + off, e: x.end + off })).filter(x => x.w);
-    // punctuația și literele mari vin din fraze: le pun pe cuvintele din aceeași frază
-    for (const g of j.segments || []) {
-      const inG = part.filter(x => x.s >= g.start + off - 0.05 && x.s < g.end + off - 0.01);
-      const toks = (g.text || '').trim().split(/\s+/).filter(Boolean);
-      if (!inG.length || !toks.length) continue;
-      if (toks.length === inG.length) inG.forEach((x, q) => { x.w = toks[q]; });
-      else { const p = (toks[toks.length - 1].match(/[.,!?…]+$/) || [''])[0]; if (p && !/[.,!?…]$/.test(inG[inG.length - 1].w)) inG[inG.length - 1].w += p; }
-    }
-    ws.push(...part);
+    const off = a / 16000;
+    (await groqWords(pcm.subarray(a, b), lang, key, onStatus)).forEach(x => ws.push({ w: x.w, s: x.s + off, e: x.e + off }));
   }
   // înapoi la secundele din filmare
   ws.forEach(x => { x.s = map(x.s); x.e = Math.max(x.s + 0.05, map(x.e, true)); });
-  // Groq dă cuvintele fără punctuație: o iau din fraze, ca subtitrările și frazele să se împartă corect
-  try { refineWords(ws, await to16k(audio), 16000); } catch (e) {}
+  // Unde un cuvânt ține mult peste normal, modelul a înghițit acolo o reluare („activitățile… activitățile”).
+  // Reascult doar locul acela, singur și cu fiecare bucată despărțită de liniște, ca să o scrie.
+  const win = [];
+  ws.forEach((x, i) => {
+    if (x.e - x.s < Math.max(0.8, 1.8 * expDur(x.w))) return;
+    const a = Math.max(0, ws[Math.max(0, i - 3)].s - 0.1), b = Math.min(raw.length / 16000, ws[Math.min(ws.length - 1, i + 1)].e + 0.1);
+    const l = win[win.length - 1];
+    if (l && a <= l[1]) l[1] = Math.max(l[1], b); else win.push([a, b]);
+  });
+  let fixed = 0;
+  for (const [a, b] of win) {
+    try {
+      onStatus && onStatus('Reascult locurile cu reluări (' + (fixed + 1) + '/' + win.length + ')…');
+      const sl = padPauses(raw.subarray(Math.round(a * 16000), Math.round(b * 16000)), 16000, 0.06);
+      const nw = (await groqWords(sl.pcm, lang, key, onStatus)).map(x => { const s = a + sl.map(x.s); return { w: x.w, s, e: Math.max(s + 0.05, a + sl.map(x.e, true)) }; });
+      const old = ws.filter(x => x.s >= a - 0.02 && x.s < b);
+      if (nw.length > old.length) { ws = ws.filter(x => !(x.s >= a - 0.02 && x.s < b)).concat(nw).sort((p, q) => p.s - q.s); fixed++; }
+    } catch (e) { console.warn('reascultare nereușită', e); }
+  }
+  try { refineWords(ws, raw, 16000); } catch (e) {}
   const clean = dropHalu(ws);
   if (!clean.length) throw new Error('fără cuvinte');
-  transcribe.mode = 'cloud'; window.__asrMode = 'cloud';
+  transcribe.mode = 'cloud'; window.__asrMode = 'cloud-bucăți, reascultat ' + fixed + '/' + win.length;
   return wordsToSentences(clean);
 }
 
@@ -232,7 +260,7 @@ export async function transcribe(audio, lang, onStatus, quality = 'fast') {
   // Cu cheie: modelul mare din cloud, cu fiecare bucată de vorbă despărțită de liniște (vezi padPauses),
   // ca să scrie și reluările. Pe telefon doar dacă cloud-ul nu merge (modelul de acolo sare cuvinte și durează minute).
   if (key) {
-    try { const cloud = await transcribeCloud(audio, lang, key, onStatus); window.__asrMode = 'cloud-bucăți'; return cloud; }
+    try { return await transcribeCloud(audio, lang, key, onStatus); }
     catch (e) { transcribe.lastError = String(e && e.message || e); console.warn('ascultare în cloud nereușită', e); onStatus && onStatus('Cloud indisponibil, ascult pe telefon…'); }
   }
   return transcribeLocal(audio, lang, onStatus, quality);
