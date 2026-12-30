@@ -830,6 +830,9 @@ function openTool(tool, refresh) {
       <label class="toggle">Subtitrări automate (AI) <input type="checkbox" data-i="captions" ${o.captions ? 'checked' : ''}></label>
       <div class="lbl">Limba</div>${chips('lang', [['ro', 'Română'], ['en', 'English']], o.lang)}
       <div class="lbl">Calitatea subtitrărilor</div>${chips('quality', [['fast', 'Rapidă'], ['best', 'Cea mai bună (mai lent)']], o.quality)}
+      <div class="lbl">Ascultare precisă în cloud (gratuit, Groq)</div>
+      <input type="password" data-i="groq" value="${esc(groqKey())}" placeholder="Lipește aici cheia gratuită de pe console.groq.com" autocomplete="off">
+      <p class="hint">${groqKey() ? '✓ Cheia e pusă: ascult cu Whisper mare, care aude româna corect. Fără internet, ascult pe telefon.' : 'Fără cheie ascult pe telefon (model mic, greșește uneori româna).'}</p>
       <label class="toggle">Lasă-mă să verific subtitrările înainte de export <input type="checkbox" data-i="review" ${o.review ? 'checked' : ''}></label>
       <div class="lbl">Titlu la început (opțional)</div>
       <input type="text" data-i="title" value="${esc(o.title || '')}" placeholder="Îl scot singur din ce spui, dacă îl lași gol">
@@ -860,6 +863,8 @@ function openTool(tool, refresh) {
     A['in:captions'] = v => setAutoOpts({ captions: v });
     A['in:autoExport'] = v => setAutoOpts({ autoExport: v });
     A['in:title'] = v => setAutoOpts({ title: v });
+    A['in:groq'] = v => { try { localStorage.setItem('groqKey', String(v).trim()); } catch (e) {} };
+    A['ch:groq'] = () => refreshSheet();
     A.music = () => $('#fileMusic').click();
     A.pick = () => { ensureAudio(); $('#fileAuto').click(); };
     A.redo = () => { ensureAudio(); if (project.autoIds && project.autoIds.every(id => media.has(id))) return runAuto(project.autoIds, { noExport: true }); runAuto([...media.values()].filter(m => m.type !== 'audio' && !(project.media[m.id] || {}).stock && (!project.music || m.id !== project.music.mediaId)).map(m => m.id)); };
@@ -1129,7 +1134,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v32 (cârligul mai mic, pe 2 rânduri, din prima secundă; viteza 1,1).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v34 (ascultare precisă în cloud, gratuită, cu Whisper mare; reluările scrise diferit se recunosc).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1155,6 +1160,7 @@ function openTool(tool, refresh) {
 
 // ================= Auto =================
 const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'dirijor', speed: 1.1 };
+function groqKey() { try { return localStorage.getItem('groqKey') || ''; } catch (e) { return ''; } }
 function autoOpts() { try { const st = JSON.parse(localStorage.getItem('autoOpts') || '{}'); if (!st.q2) { st.q2 = 1; st.quality = 'best'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q3) { st.q3 = 1; if (!st.format || st.format === 'film') st.format = 'harta'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q4) { st.q4 = 1; if (!st.format || st.format === 'harta' || st.format === 'studio') st.format = 'dirijor'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q6) { st.q5 = st.q6 = 1; st.speed = 1.1; localStorage.setItem('autoOpts', JSON.stringify(st)); } return { ...AUTO_DEF, ...st }; } catch (e) { return { ...AUTO_DEF }; } }
 function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
 
@@ -1192,13 +1198,13 @@ async function runAuto(ids, extra = {}) {
       const talk = items.filter(it => it.analysis.ratio > 0.3 && it.analysis.audio);
       for (let i = 0; i < talk.length; i++) {
         const cached = project.analysis[talk[i].media.id];
-        if (cached && cached.v === 3 && cached.lang === o.lang && cached.quality === o.quality && cached.transcript) {
+        if (cached && cached.v === 3 && cached.lang === o.lang && cached.quality === o.quality + (groqKey() ? '+cloud' : '') && cached.transcript) {
           talk[i].analysis.transcript = cached.transcript.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })), text: applyFixes(c.text) }));
           continue;
         }
         try {
           const tr = await transcribe(talk[i].analysis.audio, o.lang, s => busy(talk.length > 1 ? `${s} (${i + 1}/${talk.length})` : s, null), o.quality);
-          project.analysis[talk[i].media.id] = { v: 3, lang: o.lang, quality: o.quality, transcript: tr.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })) })) };
+          project.analysis[talk[i].media.id] = { v: 3, lang: o.lang, quality: o.quality + (window.__asrMode === 'cloud' ? '+cloud' : ''), transcript: tr.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })) })) };
           tr.forEach(c => { c.text = applyFixes(c.text); });
           talk[i].analysis.transcript = tr;
         } catch (e) {
@@ -1250,7 +1256,7 @@ async function runAuto(ids, extra = {}) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v32';
+const VERSION_TAG = 'v34';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }

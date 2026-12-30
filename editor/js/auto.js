@@ -140,7 +140,57 @@ async function to16k(audio) {
 let asrPipe = null, asrModel = '';
 // Întâi încerc ascultarea cuvânt cu cuvânt (fiecare cuvânt cu secunda lui exactă), ca să pot tăia
 // bâlbele și cuvintele repetate din mijlocul frazei. Dacă telefonul nu poate, ascult frază cu frază.
+// Ascultare în cloud, gratuită: Groq rulează Whisper mare (large-v3), care aude româna mult mai bine decât modelul de pe telefon.
+// Cheia (gratuită, de pe console.groq.com) stă doar pe telefon. Fără cheie sau fără internet, ascultarea rămâne pe telefon.
+function wav16(pcm) {
+  const b = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(b), W = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  W(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); W(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); W(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return new Blob([b], { type: 'audio/wav' });
+}
+export async function transcribeCloud(audio, lang, key, onStatus) {
+  onStatus && onStatus('Ascult ce se spune (Whisper mare, în cloud)…');
+  const pcm = await to16k(audio);
+  const parts = pcm.length / 16000 > 600 ? splitQuiet(pcm, 16000, 300) : [[0, pcm.length]];
+  const ws = [];
+  for (const [a, b] of parts) {
+    const fd = new FormData();
+    fd.append('file', wav16(pcm.subarray(a, b)), 'voce.wav');
+    fd.append('model', 'whisper-large-v3');
+    fd.append('language', lang === 'en' ? 'en' : 'ro');
+    fd.append('response_format', 'verbose_json');
+    fd.append('timestamp_granularities[]', 'word');
+    fd.append('timestamp_granularities[]', 'segment');
+    fd.append('temperature', '0');
+    const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
+    if (!r.ok) throw new Error('cloud ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    const j = await r.json(), off = a / 16000;
+    const part = (j.words || []).map(x => ({ w: (x.word || '').trim(), s: x.start + off, e: x.end + off })).filter(x => x.w);
+    // punctuația și literele mari vin din fraze: le pun pe cuvintele din aceeași frază
+    for (const g of j.segments || []) {
+      const inG = part.filter(x => x.s >= g.start + off - 0.05 && x.s < g.end + off - 0.01);
+      const toks = (g.text || '').trim().split(/\s+/).filter(Boolean);
+      if (!inG.length || !toks.length) continue;
+      if (toks.length === inG.length) inG.forEach((x, q) => { x.w = toks[q]; });
+      else { const p = (toks[toks.length - 1].match(/[.,!?…]+$/) || [''])[0]; if (p && !/[.,!?…]$/.test(inG[inG.length - 1].w)) inG[inG.length - 1].w += p; }
+    }
+    ws.push(...part);
+  }
+  // Groq dă cuvintele fără punctuație: o iau din fraze, ca subtitrările și frazele să se împartă corect
+  try { refineWords(ws, pcm, 16000); } catch (e) {}
+  const clean = dropHalu(ws);
+  if (!clean.length) throw new Error('fără cuvinte');
+  transcribe.mode = 'cloud'; window.__asrMode = 'cloud';
+  return wordsToSentences(clean);
+}
+
 export async function transcribe(audio, lang, onStatus, quality = 'fast') {
+  let key = ''; try { key = (localStorage.getItem('groqKey') || '').trim(); } catch (e) {}
+  if (key) {
+    try { return await transcribeCloud(audio, lang, key, onStatus); }
+    catch (e) { transcribe.lastError = String(e && e.message || e); console.warn('ascultare în cloud nereușită', e); onStatus && onStatus('Cloud indisponibil, ascult pe telefon…'); }
+  }
   // Încercările, pe rând: modelul ales cuvânt cu cuvânt (pe bucăți, apoi dintr-o bucată), apoi modelul mic
   // (descărcare de ~80 MB, merge și pe internet slab), apoi frază cu frază. O descărcare căzută se reia o dată.
   const big = quality === 'best' ? 'onnx-community/whisper-small' : 'onnx-community/whisper-base';
@@ -253,6 +303,10 @@ export function wordCuts(tr) {
   ws.forEach(x => { x.cut = false; });
   const k = ws.map(x => key(x.w).join(' '));
   const cuts = [];
+  // litere fără spații și cu formele scurte la fel („îți” = „-ți”), ca o reluare să se recunoască oricum ar fi scrisă
+  const CL = { iti: 'ti', imi: 'mi', isi: 'si', il: 'l', ii: 'i', ne: 'ne' };
+  const cs = (a, b) => ws.slice(a, b).map(x => key(x.w).map(q => CL[q] || q).join('')).join('');
+  const lev = (a, b) => { const d = Array.from({ length: b.length + 1 }, (_, q) => q); for (let p = 1; p <= a.length; p++) { let pr = d[0]; d[0] = p; for (let q = 1; q <= b.length; q++) { const t = d[q]; d[q] = Math.min(d[q] + 1, d[q - 1] + 1, pr + (a[p - 1] === b[q - 1] ? 0 : 1)); pr = t; } } return d[b.length]; };
   const cut = (i, j) => { // scoate cuvintele i..j-1, până la începutul cuvântului j
     for (let q = i; q < j; q++) ws[q].cut = true;
     const end = j < ws.length ? ws[j].s - 0.03 : ws[j - 1].e;
@@ -306,6 +360,25 @@ export function wordCuts(tr) {
       if (ws[j].s - ws[j - 1].e > 4) continue;
       if (L < 4 && /[.!?]$/.test(ws[j - 1].w)) continue;
       cut(i, j); done = true;
+    }
+    if (done) continue;
+    // reluare scrisă puțin altfel („care să îți… care să-ți”, „fără s… fără să cobori”): se compară literele, nu cuvintele
+    for (let L = Math.min(6, ws.length - i - 1); L >= 1 && !done; L--) {
+      const A = cs(i, i + L); if (A.length < 5) continue;
+      const j = i + L;
+      if (ws[j] && ws[j].s - ws[j - 1].e > 4) continue;
+      if (L < 4 && /[.!?]$/.test(ws[j - 1].w)) continue;
+      // o frază întreagă spusă din nou e o dublă: o lasă pe seama dublelor
+      if (j < ws.length && sid[j] !== sid[i] && sid[j - 1] === sid[i] && (i === 0 || sid[i - 1] !== sid[i])) continue;
+      for (let M = Math.max(1, L - 1); M <= L + 2 && j + M <= ws.length && !done; M++) {
+        const Bs = cs(j, j + M);
+        if (Bs.length < A.length - 1) continue;
+        const B = Bs.slice(0, A.length + 1);
+        if (A === Bs.slice(0, A.length) || (A.length >= 7 && lev(A, Bs.slice(0, A.length)) <= 1) || (A.length >= 7 && lev(A, B) <= 1)) {
+          if (k.slice(i, j).every(w => REPEAT_OK.has(w))) break;
+          cut(i, j); done = true;
+        }
+      }
     }
     if (done) continue;
     const nx = k[i + 1];
@@ -700,8 +773,8 @@ function applyEN(text) {
 }
 // Cuvintele, reparate unul câte unul înainte de montaj (ca și subtitrarea cuvânt cu cuvânt să iasă corect):
 // „-a”, „-ti” se lipesc de cuvântul dinainte; „EI” spus ca „AI” rămâne AI; diacriticele lipsă se pun la loc.
-const RO_W = { 'edită': 'edita', 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'făl': 'fă-l', 'fal': 'fă-l', 'veșce': 'vezi ce', 'vesce': 'vezi ce', 'vezce': 'vezi ce', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată' };
-const RO_2 = { 'complete diferite': 'complet diferite', 'complete diferit': 'complet diferit', 'primeste oferta': 'primește o ofertă', 'acela si': 'același', 'aceea si': 'aceeași', 'acelasi': 'același', 'si-a': 'și-a', 'si-au': 'și-au', 'fara-ti': 'fără-ți' };
+const RO_W = { 'edită': 'edita', 'si': 'și', 'sa': 'să', 'fara': 'fără', 'plateasca': 'plătească', 'plateste': 'plătește', 'ajuta': 'ajută', 'compara': 'compară', 'doua': 'două', 'odata': 'odată', 'gărantează': 'garantează', 'garanteaza': 'garantează', 'continut': 'conținut', 'continutul': 'conținutul', 'servici': 'servicii', 'risărcii': 'research', 'risarcii': 'research', 'risărci': 'research', 'făl': 'fă-l', 'fal': 'fă-l', 'veșce': 'vezi ce', 'vesce': 'vezi ce', 'vezce': 'vezi ce', 'iti': 'îți', 'isi': 'își', 'il': 'îl', 'in': 'în', 'daca': 'dacă', 'tau': 'tău', 'tai': 'tăi', 'cand': 'când', 'pana': 'până', 'dupa': 'după', 'inca': 'încă', 'asa': 'așa', 'clientii': 'clienții', 'banii': 'banii', 'agentii': 'agenții', 'afacerii': 'afacerii', 'astazi': 'astăzi', 'maine': 'mâine', 'saptamana': 'săptămână', 'bani': 'bani', 'castig': 'câștig', 'castigi': 'câștigi', 'stii': 'știi', 'sti': 'ști', 'intreaba': 'întreabă', 'incepe': 'începe', 'invata': 'învață', 'facut': 'făcut', 'fac': 'fac', 'trebuie': 'trebuie', 'gandeste': 'gândește', 'iti-ar': 'ți-ar', 'sa-ți': 'să-ți', 'sa-ti': 'să-ți', 'si-a': 'și-a', 'dintr-odata': 'dintr-odată', 'dintr-odată': 'dintr-odată', 'fătestul': 'fă testul', 'fatestul': 'fă testul', 'fătestu': 'fă testul', 'subtrări': 'subtitrări', 'subtrari': 'subtitrări', 'subtrare': 'subtitrare', 'intervia': 'intervii', 'renuz': 'renunț', 'renunti': 'renunți', 'piezi': 'pierzi', 'piarzi': 'pierzi' };
+const RO_2 = { 'complete diferite': 'complet diferite', 'complete diferit': 'complet diferit', 'primeste oferta': 'primește o ofertă', 'acela si': 'același', 'aceea si': 'aceeași', 'acelasi': 'același', 'si-a': 'și-a', 'si-au': 'și-au', 'fara-ti': 'fără-ți', 'gat testul': 'fă testul', 'fa testul': 'fă testul' };
 // Whisper aude uneori persoana I („ca să ofer”) unde vorbești cu omul din fața camerei („ca să oferi”):
 // când fraza e la persoana a II-a (ai, îți, tău, poți…), verbul de după „să” trece și el la a II-a
 const P1_P2 = { 'ofer': 'oferi', 'triplesc': 'triplezi', 'dublez': 'dublezi', 'castig': 'câștigi', 'câștig': 'câștigi', 'fac': 'faci', 'construiesc': 'construiești', 'vand': 'vinzi', 'vând': 'vinzi', 'gasesc': 'găsești', 'găsesc': 'găsești' };
