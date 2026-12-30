@@ -1,7 +1,7 @@
 // ---------- DIRIJOR: regia VSL-urilor Dirijor, pe telefon (planul aprobat de Marian, 30.12.2026) ----------
 // Din regia VSL (REGIE_VSL.md, gen6): ceva nou la 2-3 s, legat de cuvântul rostit; fiecare idee are lumea ei;
 // Marian nu stă mereu în cadru și cadrul nu se repetă de două ori la rând:
-//   F = ecran plin cu scena, doar vocea;   J = ecran împărțit (scena într-o parte, tu în cealaltă);
+//   F = ecran plin cu scena, doar vocea;   J = lumea pe tot ecranul, tu într-o bulă rotundă jos;
 //   C = tu întreg, cu textul uriaș deasupra capului și obiecte pe lângă umeri;   Z = prim-plan, cu cuvântul mare jos.
 // Între lumi trece banda coral pe diagonală. Subtitrarea stă jos, pe piept, niciodată pe față.
 import { draw as DR } from './styles.js';
@@ -112,11 +112,13 @@ export function planDirijor(words) {
   });
   r.beats.forEach((b, i) => { b.t1 = i + 1 < r.beats.length ? r.beats[i + 1].t0 : endT + 0.6; });
   // cadrul: cel preferat de lume, dar niciodată același de două ori la rând
-  const MODES = { hook1: ['C', 'Z'], hook2: ['Z', 'C'], question: ['Z', 'C', 'F'], cross: ['C', 'F', 'Z'], kinetic: ['C', 'Z', 'F'], objects: ['C', 'F', 'J'], timeline: ['F', 'J'], phone: ['J', 'F'], card: ['F', 'J'], hub: ['J', 'F'], scale: ['F', 'J'], money: ['J', 'F'], link: ['J', 'F'], org: ['F', 'J'], clock: ['F', 'J'], contract: ['F', 'J'] };
+  const MODES = { hook1: ['C', 'Z'], hook2: ['Z', 'C'], question: ['Z', 'C', 'F'], cross: ['C', 'F', 'Z'], kinetic: ['C', 'Z', 'F'], objects: ['C', 'F', 'J'], timeline: ['F', 'J'], phone: ['J', 'F'], card: ['F', 'J'], hub: ['F', 'J'], scale: ['J', 'F'], money: ['J', 'F'], link: ['J', 'F'], org: ['F', 'J'], clock: ['F', 'J'], contract: ['F', 'J'] };
   let prevM = null, side = 0, kinK = 0;
   r.beats.forEach(b => {
     let opts = MODES[b.kind] || ['F'];
     if (b.kind === 'kinetic') { opts = [['C', 'Z', 'F'], ['F', 'C', 'Z'], ['Z', 'F', 'C']][kinK++ % 3]; }
+    // a doua parte a lumii AI: tu întreg, cu serviciile care vin pe lângă umeri
+    if (b.kind === 'hub' && b.cont) opts = ['C', 'F'];
     b.mode = opts.find(m => m !== prevM) || opts[0];
     if (b.mode === 'J') b.side = side++ % 2;
     prevM = b.mode;
@@ -224,7 +226,7 @@ SC.objects = (x, b, t, lt) => {
 SC.hub = (x, b, t, lt) => {
   const nodes = (b.servSeen.length ? b.servSeen : ['editare', 'idei', 'research', 'scripturi']).slice(0, 5);
   const ICON = Object.fromEntries(SERV.map(s => [s[1], s[2]]));
-  const cx = 150, cy = 250, R = 125, t0 = b.cont ? -10 : (b.tAI != null ? b.tAI - b.t0 : 0.2);
+  const cx = 150, cy = 250, R = 104, t0 = b.cont ? -10 : (b.tAI != null ? b.tAI - b.t0 : 0.2);
   nodes.forEach((n, i) => {
     const a = -Math.PI / 2 + i * 2 * Math.PI / nodes.length, X = cx + Math.cos(a) * R, Y = cy + Math.sin(a) * R * 1.15;
     const p = clamp((lt - t0 - 0.3 - i * 0.32) / 0.35, 0, 1);
@@ -364,13 +366,18 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
     if (/kinetic|question|hook/.test(b.kind)) { bigWords(x, b.words, t, W / 2, H * 0.45, W * 0.86, 150 * u, { lines: 4, band: b.kind === 'question' }); nocap = true; }
     else scene(x, b, t, { x: W * 0.04, y: H * 0.05, w: W * 0.92, h: H * 0.74 }, lt);
   } else if (b.mode === 'J') {
-    // ecran împărțit: tu într-o parte (de la piept în sus), lumea în cealaltă
+    // lumea pe tot ecranul, iar tu într-o bulă rotundă cu margine coral, jos (prezentatorul de lângă scenă)
     petrol(x, W, H, i, t);
-    const vx = b.side ? 0 : W * 0.5, R = { x: vx, y: 0, w: W * 0.5, h: H };
-    const k = eOut(lt / 0.35);
-    x.save(); x.translate((b.side ? -1 : 1) * (1 - k) * W * 0.5, 0); d.drawRect(R);
-    x.fillStyle = CORAL; x.fillRect(b.side ? W * 0.5 - 5 * u : W * 0.5, 0, 5 * u, H); x.restore();
-    scene(x, b, t, { x: b.side ? W * 0.52 : W * 0.02, y: H * 0.06, w: W * 0.46, h: H * 0.72 }, lt);
+    scene(x, b, t, { x: W * 0.04, y: H * 0.04, w: W * 0.92, h: H * 0.6 }, lt);
+    const k = eBack(lt / 0.45), r = W * 0.2, bx = b.side ? W * 0.24 : W * 0.76, by = H * 0.745;
+    if (k > 0.01) {
+      x.save(); x.translate(bx, by); x.scale(k, k);
+      x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 30 * u; x.beginPath(); x.arc(0, 0, r + 7 * u, 0, 7); x.fillStyle = CORAL; x.fill(); x.shadowBlur = 0;
+      x.beginPath(); x.arc(0, 0, r, 0, 7); x.clip();
+      const z = 0.64 + 0.02 * Math.sin(t * 0.8); x.scale(z, z); x.translate(-W * 0.545, -H * 0.45); d.drawFull();
+      x.restore();
+    }
+    capY = 0.9;
   } else if (b.mode === 'C') {
     // tu întreg, puțin mai jos, ca deasupra capului să fie loc pentru cuvinte; obiectele vin pe lângă umeri
     const z = 1.06 + 0.035 * (lt / Math.max(1, dur));
@@ -378,9 +385,10 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
     const g = x.createLinearGradient(0, 0, 0, H * 0.34); g.addColorStop(0, 'rgba(8,28,27,.78)'); g.addColorStop(1, 'rgba(8,28,27,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * 0.34);
     if (b.kind === 'cross') { const ws = b.words; bigWords(x, ws, t, W / 2, H * 0.13, W * 0.9, 120 * u, { lines: 2, all: true }); }
     else bigWords(x, b.words, t, W / 2, H * 0.13, W * 0.9, 128 * u, { lines: 2, max: 5 });
-    const ic = (b.servs.length ? b.servs : b.icons).slice(0, 4);
-    ic.forEach((o, k) => { const left = k % 2 === 0, cx = left ? W * 0.15 : W * 0.85, cy = H * (0.47 + Math.floor(k / 2) * 0.15) + Math.sin(t * 2 + k) * 4 * u;
-      const p = (t - o.t + 0.08) / 0.35; if (p <= 0) return; x.save(); x.translate((left ? -1 : 1) * (1 - eOut(p)) * W * 0.3, 0); tile(x, cx, cy, 120 * u, o.icon, o.label, t - o.t < 1.2); x.restore(); });
+    const ICON = Object.fromEntries(SERV.map(s => [s[1], s[2]]));
+    const ic = b.kind === 'hub' ? b.servSeen.slice(0, 6).map((l, k) => ({ label: l, icon: ICON[l] || 'star', t: b.t0 + 0.2 + k * Math.min(0.45, (dur - 0.6) / 6) })) : (b.servs.length ? b.servs : b.icons).slice(0, 4);
+    ic.forEach((o, k) => { const left = k % 2 === 0, cx = left ? W * 0.14 : W * 0.86, cy = H * (ic.length > 4 ? 0.40 + Math.floor(k / 2) * 0.13 : 0.47 + Math.floor(k / 2) * 0.15) + Math.sin(t * 2 + k) * 4 * u;
+      const p = (t - o.t + 0.08) / 0.35; if (p <= 0) return; x.save(); x.translate((left ? -1 : 1) * (1 - eOut(p)) * W * 0.3, 0); tile(x, cx, cy, (ic.length > 4 ? 104 : 120) * u, o.icon, o.label, t - o.t < 1.2); x.restore(); });
     capY = 0.84;
   } else {
     // prim-plan: fața aproape, cuvântul mare jos, fără subtitrare dublată
