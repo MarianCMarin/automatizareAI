@@ -1,6 +1,6 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v18**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v19**.
 
 ## Ce face aplicația
 - **Ce dă:** semnale de intrare și de ieșire, Long și Short, pentru futures cu levier x2 sau x5 pe Pionex. Ordinele le pune Marian manual.
@@ -60,7 +60,26 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - F pantă EMA200;
    - G interval 4h.
 
-   Toate se măsoară pe aceleași luni de test. „Trece” = peste bază, Monte Carlo tot peste zero și minimum 20 de tranzacții. Se arată și alegerea walk-forward între toți candidații. Regulile live rămân v5 până decide Marian. **Pe date reale încă nu e rulat.**
+   Toate se măsoară pe aceleași luni de test. „Trece” = peste bază, Monte Carlo tot peste zero și minimum 20 de tranzacții. Se arată și alegerea walk-forward între toți candidații. Regulile live rămân v5 până decide Marian.
+
+   **Primul rezultat pe date reale** (30.12.2026; x2, marjă 30 USDT; 8 monede, fără SOL, al cărei istoric n-a putut fi citit atunci). **Nicio variantă nu trece.**
+
+   | | Varianta | Medie | Net | Monte Carlo 90% |
+   | --- | --- | --- | --- | --- |
+   | – | Baza v5 | −0,14 R | −49,72 USDT | −0,24 … −0,04 |
+   | A | Filtru de volatilitate | −0,08 R | −14,00 USDT | −0,27 … 0,10 |
+   | B | Sesiuni | −0,21 R | −45,53 USDT | −0,33 … −0,09 |
+   | C | Țintă parțială 1R | −0,13 R | −41,02 USDT | −0,25 … −0,02 |
+   | D | Trailing 2R | −0,15 R | −52,04 USDT | −0,26 … −0,03 |
+   | E | Stop mai strâns | −0,19 R | −54,64 USDT | −0,29 … −0,09 |
+   | F | Trend mai strict | −0,15 R | −50,50 USDT | −0,25 … −0,05 |
+   | G | Interval 4h | −0,06 R | +4,10 USDT | −0,24 … 0,13 |
+
+   - **Cele mai bune:** A (95 de tranzacții; peste bază în 7 luni din 8) și G (87 de tranzacții; singura cu net pe plus).
+   - **Alegerea walk-forward între toți candidații:** −0,08 R.
+   - **Concluzie:** mai puține tranzacții, pe mișcări mai mari, scad costurile, dar niciun avantaj nu e demonstrat.
+
+   v19 reîncearcă istoricul care nu se încarcă și avertizează dacă lipsește o monedă.
 5. **Etichete și Rapid.** ✅ Făcută în v18:
    - SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE în Azi, Semnale și notificări;
    - setup-ul nu mai e formulat ca recomandare;
