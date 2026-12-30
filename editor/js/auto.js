@@ -471,6 +471,22 @@ export function wordCuts(tr) {
     const i0 = ws.indexOf(T[a].w[0]), j0 = ws.indexOf(T[a + 1].w[0]);
     if (i0 >= 0 && j0 > i0) cut(i0, j0);
   }
+  // cuvânt întrerupt („un--”, „pr--”, cum le scrie Scribe): se scoate, împreună cu cuvintele dinaintea lui
+  // pe care le spui din nou imediat după („Poate e un-- poate ești”, „ca să îți pr-- care să îți”)
+  const cw = q => key(ws[q].w).map(x => CL[x] || x).join('');
+  const like = (a, b) => a && b && (a === b || (a.length >= 1 && b.startsWith(a)) || (b.length >= 1 && a.startsWith(b)) || (Math.min(a.length, b.length) >= 4 && lev(a, b) <= 1));
+  for (let i = 0; i < ws.length; i++) {
+    if (ws[i].cut || !/(--|—|–)\s*$/.test(ws[i].w)) continue;
+    let L = 0;
+    for (let n = Math.min(6, i); n >= 1; n--) {
+      if (i + n >= ws.length || ws[i - n].cut) continue;
+      if (ws[i].s - ws[i - n].e > 6) continue;
+      let ok = true;
+      for (let q = 0; q < n && ok; q++) ok = like(cw(i - n + q), cw(i + 1 + q));
+      if (ok) { L = n; break; }
+    }
+    cut(i - L, i + 1);
+  }
   for (let i = 0; i < ws.length; i++) {
     if (ws[i].cut) continue;
     if (!k[i]) continue;
