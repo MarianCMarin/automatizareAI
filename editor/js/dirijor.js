@@ -420,8 +420,8 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
   } else if (b.mode === 'C') {
     // tu întreg, puțin mai jos, ca deasupra capului să fie loc pentru cuvinte; obiectele vin pe lângă umeri
     const z = 1.06 + 0.035 * (lt / Math.max(1, dur));
-    x.save(); x.translate(W / 2, H * 0.06); x.scale(z, z); x.translate(-W / 2, 0); d.drawFull(); x.restore();
-    const g = x.createLinearGradient(0, 0, 0, H * 0.34); g.addColorStop(0, 'rgba(8,28,27,.78)'); g.addColorStop(1, 'rgba(8,28,27,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * 0.34);
+    x.save(); x.translate(W / 2, 0); x.scale(z, z); x.translate(-W / 2, 0); d.drawFull(); x.restore();
+    const g = x.createLinearGradient(0, 0, 0, H * 0.28); g.addColorStop(0, 'rgba(8,28,27,.28)'); g.addColorStop(1, 'rgba(8,28,27,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * 0.28);
     if (b.kind === 'cross') { const ws = b.words; bigWords(x, ws, t, W / 2, 0, W * 0.9, 88 * u, { lines: 2, all: true, top: H * 0.035 }); }
     else bigWords(x, b.words, t, W / 2, 0, W * 0.9, 92 * u, { lines: 2, max: b.kind === 'hook1' ? 5 : 3, top: H * 0.035 });
     const ICON = Object.fromEntries(SERV.map(s => [s[1], s[2]]));
