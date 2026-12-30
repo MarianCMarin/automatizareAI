@@ -1,6 +1,6 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v15**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v16**.
 
 ## Ce face aplicația
 - **Ce dă:** semnale de intrare și de ieșire, Long și Short, pentru futures cu levier x2 sau x5 pe Pionex. Ordinele le pune Marian manual.
@@ -39,8 +39,13 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - EȘANTION INSUFICIENT sub 20 de tranzacții;
    - Monte Carlo pe blocuri;
    - comision maker 0,02% / taker 0,05%.
-3. **Testare walk-forward (urmează).** Regulile se aleg pe o perioadă și se verifică pe alta, nevăzută. Poarta rămâne blocată și doar informativă.
-4. **Variante A–G, testate separat față de bază.** Exemple: filtru de volatilitate, sesiuni, ținte diferite.
+3. **Testare walk-forward.** ✅ Făcută în v16 (`js/walkforward.js`, panoul din Auto-trade, pista 1h):
+   - 12 luni de 1h de la Binance, plus funding istoric;
+   - antrenare 90 de zile, test pe următoarele 30, pas de 30 de zile (8 luni de test);
+   - candidatul se alege pe antrenare (cea mai bună medie în R, minimum 20 de tranzacții), altfel rămâne baza;
+   - se raportează doar lunile de test; poarta rămâne blocată și doar informativă;
+   - **pe date reale încă nu e rulat**: mediul cloud nu ajunge la Binance, deci Marian îl pornește de pe telefon. Testat pe date simulate.
+4. **Variante A–G, testate separat față de bază (urmează).** Intră ca alți candidați în `walkForward()`, câte una pe rând. Exemple: filtru de volatilitate, sesiuni, ținte diferite.
 5. **Etichete și Rapid.** Etichetele SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE peste tot. Rapid marcat clar ca experiment.
 
 ## Costuri reale Pionex (verificate din capturile lui Marian, 30.12.2026)
@@ -51,9 +56,10 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
 - **Unde e codul:**
   - `js/pilot.js`: strategia și execuția simulată;
   - `js/stats.js`: contul simulat;
+  - `js/walkforward.js`: testul walk-forward;
   - `js/app.js`: interfața;
   - `SIMULARE.md`: formulele.
-- **Teste:** `node trading/tests/execution.test.js` și `node trading/tests/stats.test.js`.
+- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js` și `node trading/tests/walkforward.test.js`.
 - **Versiune nouă:** se schimbă numărul în patru locuri:
   - `version.txt`;
   - `?v=N` în `index.html`;
