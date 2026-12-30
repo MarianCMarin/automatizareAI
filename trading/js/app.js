@@ -779,6 +779,111 @@ function perfPanel(st, label) {
     </div>`;
 }
 
+// ---------- testarea walk-forward (Etapa 3) ----------
+// Istoric lung pe 1h (12 luni), cerut în pagini de câte 1000 de lumânări de la datele publice Binance (fără cheie).
+// Regula se alege pe 90 de zile și se verifică pe următoarele 30, nevăzute; fereastra se mută cu 30 de zile.
+// Contează doar perioadele de test, puse cap la cap. Rezultatul e salvat separat: nu atinge istoricul simulării.
+const WF_KEY = 'pilot-crypto-wf', WF_MONTHS = 12;
+const WF_SOURCES = [
+  (s, from) => `https://data-api.binance.vision/api/v3/klines?symbol=${s}USDT&interval=1h&startTime=${from}&limit=1000`,
+  (s, from) => `https://api.binance.com/api/v3/klines?symbol=${s}USDT&interval=1h&startTime=${from}&limit=1000`,
+];
+let wfState = { running: false, msg: '', err: null };
+let wfResult = (() => { try { return JSON.parse(localStorage.getItem(WF_KEY)); } catch (e) { return null; } })();
+async function wfHistory(sym, from, until) {
+  for (const url of WF_SOURCES) {
+    try {
+      const rows = [];
+      for (let t = from; t < until;) {
+        const r = await fetch(url(sym, t), { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const page = (await r.json()).map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4] }));
+        if (!page.length) break;
+        rows.push(...page);
+        t = page[page.length - 1].time + HOUR;
+      }
+      return rows.filter(k => k.time + HOUR <= until); // doar lumânări închise
+    } catch (e) { /* încerc sursa următoare */ }
+  }
+  throw new Error('istoricul nu poate fi citit');
+}
+async function wfFunding(sym, from, until) {
+  const rows = [];
+  try {
+    for (let t = from; t < until;) {
+      const r = await fetch(`https://fapi.binance.com/fapi/v1/fundingRate?symbol=${sym}USDT&startTime=${t}&limit=1000`, { cache: 'no-store' });
+      if (!r.ok) break;
+      const page = await r.json();
+      if (!page.length) break;
+      rows.push(...page);
+      t = +page[page.length - 1].fundingTime + 1;
+      if (page.length < 1000) break;
+    }
+  } catch (e) { /* fără rate istorice: rămâne rata presupusă, marcată estimată */ }
+  return WalkForward.fundingMap(rows);
+}
+async function runWalkForward() {
+  if (wfState.running) return;
+  wfState = { running: true, msg: 'Pornesc…', err: null }; render();
+  const s = S.settings, until = Math.floor(Date.now() / HOUR) * HOUR, from = until - WF_MONTHS * 30 * WalkForward.DAY;
+  const scen = Object.keys(Pilot.SLIPPAGE), trades = Object.fromEntries(scen.map(k => [k, []]));
+  const info = { coins: [], missing: [], fundingKnown: 0, fundingEst: 0, invalid: 0, openAtEnd: 0, first: Infinity, last: 0 };
+  try {
+    for (const sym of SYMBOLS) {
+      wfState.msg = `Citesc istoricul ${sym} (${SYMBOLS.indexOf(sym) + 1}/${SYMBOLS.length})…`; render();
+      let K;
+      try { K = await wfHistory(sym, from, until); } catch (e) { info.missing.push(sym); continue; }
+      if (K.length < 24 * 150) { info.missing.push(sym); continue; }
+      const fm = await wfFunding(sym, from, until);
+      wfState.msg = `Calculez semnalele ${sym}…`; render();
+      await new Promise(r => setTimeout(r, 0));
+      const sig = WalkForward.signals(K, HOUR);
+      for (const k of scen) {
+        const res = WalkForward.simulate(sym, K, sig, { ms: HOUR, leverage: s.leverage, margin: s.margin, costs: Pilot.costs({ ...s, slip: k }), iv: '1h', src: 'Binance (istoric)', funding: (x, t) => fm.has(t) ? fm.get(t) : null });
+        trades[k].push(...res.trades);
+        if (k === Pilot.costs(s).slipName) { info.invalid += res.invalid; info.openAtEnd += res.openAtEnd; res.trades.forEach(r => { info.fundingKnown += r.fundingN - r.fundingEst; info.fundingEst += r.fundingEst; }); }
+      }
+      info.coins.push(sym); info.first = Math.min(info.first, K[0].time); info.last = Math.max(info.last, K[K.length - 1].time + HOUR);
+    }
+    if (!info.coins.length) throw new Error('Nu am putut citi istoricul pentru nicio monedă. Încearcă din nou mai târziu.');
+    // ferestrele încep după cele 210 lumânări de încălzire ale indicatorilor
+    const fs = WalkForward.folds(info.first + WalkForward.WF.CONTIGUOUS * HOUR, info.last);
+    const out = { at: Date.now(), rules: P.RULES_VERSION, leverage: s.leverage, margin: s.margin, balance: balance(), main: Pilot.costs(s).slipName, info, wf: WalkForward.WF, scen: {} };
+    for (const k of scen) {
+      const wf = WalkForward.walkForward({ [P.RULES_VERSION]: trades[k] }, P.RULES_VERSION, fs);
+      const sm = WalkForward.summarize(wf, balance());
+      delete sm.perf.account.taken; delete sm.perf.account.skipped; delete sm.perf.account.curve;
+      out.scen[k] = { ...sm, folds: wf.folds.map(f => ({ testFrom: f.testFrom, testTo: f.testTo, train: f.train, test: f.test, enough: f.enough, pick: f.pick })) };
+    }
+    wfResult = out;
+    try { localStorage.setItem(WF_KEY, JSON.stringify(out)); } catch (e) {}
+    wfState = { running: false, msg: '', err: null };
+  } catch (e) { wfState = { running: false, msg: '', err: e.message }; }
+  render();
+}
+function wfPanel() {
+  const btn = `<button class="btn ghost" data-act="wf" ${wfState.running ? 'disabled' : ''}>${wfState.running ? esc(wfState.msg) : wfResult ? 'Refă testul walk-forward' : `Rulează testul walk-forward (${WF_MONTHS} luni, 1h)`}</button>`;
+  const intro = `<p class="note">Regula se alege pe 90 de zile și se verifică pe următoarele 30, pe care nu le-a văzut. Apoi fereastra se mută cu o lună. Contează doar lunile de test, puse cap la cap. Acum există un singur candidat, regulile de bază (${P.RULES_VERSION}); variantele A–G intră în Etapa 4. Testul nu atinge istoricul simulării și nu deblochează nimic.</p>`;
+  const err = wfState.err ? `<p class="note down">${esc(wfState.err)}</p>` : '';
+  if (!wfResult) return intro + err + btn;
+  const R = wfResult, x = R.scen[R.main], p = x.perf, i = R.info;
+  const d = t => new Date(t).toLocaleDateString('ro-RO', { day: '2-digit', month: '2-digit', year: '2-digit' });
+  const rows = x.folds.map(f => `<tr><td>${d(f.testFrom)}</td><td>${f.train.n}${f.enough ? '' : '*'}</td><td class="${cls(f.train.expR)}">${num(f.train.expR)}</td><td>${f.test.n}</td><td class="${cls(f.test.expR)}">${num(f.test.expR)}</td><td class="${cls(f.test.net)}">${usd(f.test.net)}</td></tr>`).join('');
+  const other = Object.keys(R.scen).filter(k => k !== R.main).map(k => `${SLIP_NAME[k]}: ${num(R.scen[k].expRAll)} R, net ${usd(R.scen[k].netAll)}`).join(' · ');
+  const kept = x.trainExpR != null && x.testExpR != null ? (x.trainExpR <= 0 ? 'Pe antrenare media nu era pozitivă: nu era niciun avantaj de păstrat.' : x.testExpR <= 0 ? 'Pe test media a ieșit negativă: avantajul de pe antrenare nu s-a păstrat.' : `Pe test s-a păstrat ${Math.round(x.testExpR / x.trainExpR * 100)}% din media de pe antrenare.`) : '';
+  const ci = x.ciR ? `Monte Carlo pe blocuri (informativ), interval 90% pentru media pe tranzacție: ${num(x.ciR.lo)} … ${num(x.ciR.hi)} R. ${x.ciR.lo > 0 ? 'Intervalul e peste zero, dar nu e o dovadă: piața se poate schimba.' : 'Zero e în interval: rezultatul se poate explica prin noroc.'}` : '';
+  return `${intro}
+    <div class="verdict"><b>Rezultat doar pe perioadele nevăzute · ${x.nFolds} luni de test</b><small><strong>${x.nAll} tranzacții</strong> în lunile de test, fiecare cu marja de ${R.margin} USDT: medie <strong class="${cls(x.expRAll)}">${num(x.expRAll)} R</strong>, net ${usd(x.netAll)}${x.nAll < Stats.MIN_SAMPLE ? ' · EȘANTION INSUFICIENT' : x.nAll < Stats.GOOD_SAMPLE ? ' · eșantion mic' : ''}. ${x.positiveFolds} din ${x.foldsWithTrades} luni cu tranzacții au ieșit pe plus. Media în R: antrenare ${num(x.trainExpR)}, test ${num(x.testExpR)}. ${kept} ${ci}</small></div>
+    <p class="note">Mai jos, aceleași luni de test într-un cont simulat cu soldul tău: o tranzacție nouă se face doar dacă mai e sold liber pentru marjă.</p>
+    ${perfPanel(p, 'walk-forward · ' + SLIP_NAME[R.main].toLowerCase())}
+    <div class="card" style="padding:6px 10px"><table class="mini"><tr><th>Luna de test din</th><th>Antr. n</th><th>Antr. R</th><th>Test n</th><th>Test R</th><th>Test net</th></tr>${rows}</table>
+      ${x.insufficientFolds ? `<small class="muted">* sub ${R.wf.MIN_TRAIN_TRADES} tranzacții pe antrenare: alegerea nu are încredere, rămâne regula de bază.</small>` : ''}</div>
+    <p class="note">Alte scenarii de slippage, pe aceleași luni de test: ${other}.<br>
+      Date: Binance, lumânări de 1h, ${d(i.first)} – ${d(i.last)}, monede ${i.coins.join(', ')}${i.missing.length ? ` (fără istoric: ${i.missing.join(', ')})` : ''}. Levier x${R.leverage}, marjă ${R.margin} USDT, sold ${R.balance} USDT, reguli ${esc(R.rules)}. Funding: ${i.fundingKnown} decontări cu rata istorică Binance Futures, ${i.fundingEst} presupuse. Setup-uri invalidate: ${i.invalid}. Rulat ${time(R.at)}.<br>
+      <b>Limite:</b> ieșirile se verifică pe lumânări de 1h; când stopul și ținta sunt în aceeași lumânare, stopul e considerat primul (prudent). Prețurile sunt de la Binance spot, nu de la Pionex futures. Regulile v5 au fost alese înainte, pe date care se suprapun parțial cu acest istoric; doar lunile de după alegerea lor sunt cu adevărat nevăzute.</p>
+    ${err}${btn}`;
+}
+
 function renderAuto() {
   const T = TRACKS[autoTid], st = stats(autoTid), s = S.settings;
   const open = Object.values(S.tracks[autoTid].positions);
@@ -818,6 +923,7 @@ function renderAuto() {
     ${T.real ? '' : '<p class="note">Experiment 15m: aceleași reguli, statistică separată. Arată dacă intervalul mai scurt merge, dar nu descuie banii reali.</p>'}
     <h3>Poziții deschise · ${T.label}</h3>${openHtml}
     <h3>Istoric</h3>${logHtml ? `<div class="card" style="padding:6px 10px"><table><tr><th></th><th></th><th>Ieșire</th><th>Marjă</th><th>Închis</th></tr>${logHtml}</table></div>` : '<p class="muted">Încă nimic închis.</p>'}
+    ${T.real ? `<h3>Test walk-forward · Etapa 3</h3>${wfPanel()}` : ''}
     <h3>Bani reali</h3>${real}
     <a class="btn gold" href="https://www.pionex.com/" target="_blank" rel="noopener">Deschide Pionex (depuneri și ordine)</a>`;
 }
@@ -1039,6 +1145,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copiat ✓'; } catch (_) {} }
   if (b.dataset.act === 'refresh') { b.textContent = 'Se actualizează…'; refresh(); }
   if (b.dataset.act === 'export') exportCsv();
+  if (b.dataset.act === 'wf') runWalkForward();
   if (b.dataset.act === 'draw') { drawMode = !drawMode; toolbar(); }
   if (b.dataset.act === 'autosr') { autoSR = !autoSR; drawSR(); toolbar(); }
   if (b.dataset.act === 'clearlines') { saveLines([]); drawSR(); }
@@ -1069,7 +1176,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '15';
+var APP_VERSION = '16';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

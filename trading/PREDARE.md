@@ -1,0 +1,69 @@
+# Crypto AI: unde am rămas (predare pentru un chat nou)
+
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v16**.
+
+## Ce face aplicația
+- **Ce dă:** semnale de intrare și de ieșire, Long și Short, pentru futures cu levier x2 sau x5 pe Pionex. Ordinele le pune Marian manual.
+- **Ce mai are:** grafic, 9 monede, busola pe 15 minute, linii de suport și rezistență, panou de intrări și modul Rapid (poziție ținută 15 minute, experimental).
+- **Strategia (pilot v5):**
+  - trend după EMA200;
+  - RSI14 care trece prin 40/60, confirmat de MACD;
+  - stop la 1% dincolo de lumânarea semnalului;
+  - 50% închis parțial la 0,75R, apoi stopul mutat la intrare (breakeven), apoi stop care urmărește prețul la 1R.
+- **Auto-trade:** tranzacționare pe hârtie, cu un traseu pe 1h (cel principal) și un experiment pe 15m.
+
+## Reguli stabilite cu Marian (nu se încalcă)
+- **Bani:** bani reali doar cu decizia explicită a lui Marian. Partea „Bani reali” rămâne blocată și doar informativă.
+- **Fără execuție automată pe bursă.**
+- **Chei:** nicio cheie API sau parolă în aplicație ori în repo (repo-ul e public). Pe orice cheie Pionex, retragerea trebuie dezactivată.
+- **Laptopul:** nu se pornește nimic pe el și nu se trimit de acolo chei, parole sau fișiere `.env`.
+- **Costuri:** fără semnale sau abonamente plătite (cost zero).
+- **Levier:** maxim x5.
+- **Butoane respinse:** fără butonul „ce ar fi făcut în ultimele 10 zile”. Marian a spus nu.
+- **Schimbări de strategie:** o singură regulă schimbată odată. Istoricul utilizatorului nu se resetează.
+- **Rezultate:** niciun rezultat nu se prezintă ca profitabil fără costuri reale sau pe un eșantion prea mic.
+
+## Planul (comanda din ChatGPT, 5 etape)
+1. **Simulare realistă.** ✅ Făcută în v14:
+   - intrare la deschiderea lumânării următoare;
+   - gap peste stop;
+   - comisioane pe valoarea notională;
+   - slippage în 3 scenarii;
+   - funding la 8 ore (verificat pe Pionex);
+   - DATE INSUFICIENTE când datele lipsesc.
+2. **Statistică cinstită.** ✅ Făcută în v15:
+   - cont simulat cu sold;
+   - medie pe tranzacție în USDT și în R;
+   - profit factor;
+   - scădere maximă;
+   - EȘANTION INSUFICIENT sub 20 de tranzacții;
+   - Monte Carlo pe blocuri;
+   - comision maker 0,02% / taker 0,05%.
+3. **Testare walk-forward.** ✅ Făcută în v16 (`js/walkforward.js`, panoul din Auto-trade, pista 1h):
+   - 12 luni de 1h de la Binance, plus funding istoric;
+   - antrenare 90 de zile, test pe următoarele 30, pas de 30 de zile (8 luni de test);
+   - candidatul se alege pe antrenare (cea mai bună medie în R, minimum 20 de tranzacții), altfel rămâne baza;
+   - se raportează doar lunile de test; poarta rămâne blocată și doar informativă;
+   - **pe date reale încă nu e rulat**: mediul cloud nu ajunge la Binance, deci Marian îl pornește de pe telefon. Testat pe date simulate.
+4. **Variante A–G, testate separat față de bază (urmează).** Intră ca alți candidați în `walkForward()`, câte una pe rând. Exemple: filtru de volatilitate, sesiuni, ținte diferite.
+5. **Etichete și Rapid.** Etichetele SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE peste tot. Rapid marcat clar ca experiment.
+
+## Costuri reale Pionex (verificate din capturile lui Marian, 30.12.2026)
+- **Comisioane:** futures maker 0,020%, taker 0,050% (nivel VIP 0).
+- **Funding BTC:** la 8 ore, la 00, 08 și 16 UTC (02, 10 și 18 ora României). Rata a fost de obicei între −0,002% și +0,010%.
+
+## Detalii tehnice
+- **Unde e codul:**
+  - `js/pilot.js`: strategia și execuția simulată;
+  - `js/stats.js`: contul simulat;
+  - `js/walkforward.js`: testul walk-forward;
+  - `js/app.js`: interfața;
+  - `SIMULARE.md`: formulele.
+- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js` și `node trading/tests/walkforward.test.js`.
+- **Versiune nouă:** se schimbă numărul în patru locuri:
+  - `version.txt`;
+  - `?v=N` în `index.html`;
+  - `pilot-crypto-vN` în `sw.js`;
+  - `APP_VERSION` în `app.js`.
+- **Rețea:** mediul cloud nu ajunge la Pionex și Binance, deci testele folosesc date simulate.
+- **Comunicare:** Marian scrie în română și vrea răspunsuri scurte și pe înțeles.

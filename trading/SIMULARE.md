@@ -127,3 +127,44 @@ Pe aceleași 26 de semnale de test (sold 100 USDT, marjă 10 USDT, x5, scenariu 
 - **serie de pierderi:** 4.
 
 Intervalul Monte Carlo cuprinde zero.
+
+# Testarea walk-forward (Etapa 3)
+
+Codul e în `js/walkforward.js`, iar panoul e în Auto-trade, pe pista de 1h. Testul pornește doar la apăsarea butonului. Se salvează separat (`pilot-crypto-wf`), nu atinge istoricul simulării și **nu deblochează nimic**.
+
+## Cum funcționează
+
+- **Date:** 12 luni de lumânări de 1h pentru cele 9 monede, de la datele publice Binance (pagini de câte 1000, fără cheie). Funding-ul istoric vine de la Binance Futures (`fundingRate`, fără cheie). Unde lipsește, se folosește rata presupusă, marcată „estimată”.
+- **Semnale:** la fiecare lumânare închisă, regula vede exact cât vede aplicația live: ultimele 259 de lumânări închise. Semnalul apare doar dacă ultimele 210 lumânări sunt fără goluri. Nu se folosește nicio lumânare din viitor (există un test pentru asta).
+- **Execuția:** aceeași ca în Etapa 1. Intrarea e la deschiderea lumânării următoare, iar comisioanele maker și taker, slippage-ul, gap-ul și funding-ul sunt incluse. Pe o monedă se ține o singură poziție deodată.
+- **Ferestre:** antrenare 90 de zile, test pe următoarele 30 de zile, apoi fereastra se mută cu 30 de zile. Pe 12 luni rezultă 8 luni de test. O tranzacție intră într-o fereastră doar dacă s-a deschis **și** s-a închis în ea.
+- **Alegerea:** pe antrenare se alege candidatul cu cea mai bună medie în R, dacă are cel puțin 20 de tranzacții; altfel rămâne regula de bază. Pe test se raportează rezultatul lui, oricât de prost. Acum există un singur candidat (v5); variantele A–G intră în Etapa 4, pe același mecanism.
+
+## Ce se afișează
+
+- **Toate tranzacțiile din lunile de test**, fiecare cu marja setată: număr, medie în R, net. Plus Monte Carlo pe blocuri (în R, doar informativ).
+- **Câte luni de test au ieșit pe plus.** Și media în R pe antrenare față de test: cât din avantaj s-a păstrat.
+- **Tabelul pe luni de test:** antrenare n și R, test n, R și net.
+- **Contul simulat cu soldul din Profil**, doar pe lunile de test, cu aceleași reguli ca în Etapa 2.
+- **Cele trei scenarii de slippage**, pe aceleași luni.
+
+## Limite
+
+1. **Ieșirile pe 1h.** Se verifică pe lumânări de 1h, nu pe 5m. Când stopul și ținta sunt în aceeași lumânare, stopul e considerat primul (prudent).
+2. **Prețurile.** Sunt de la Binance spot, nu de la Pionex futures.
+3. **Regulile v5.** Au fost alese înainte, pe date care se suprapun parțial cu acest istoric. Doar lunile de după alegerea lor sunt cu adevărat nevăzute.
+4. **Rezultatul depinde de drum.** O diferență mică la intrare (de exemplu slippage-ul) mută ținta parțială și stopul mutat la intrare. Așa, aceeași tranzacție poate ieși la breakeven într-un scenariu și pe stopul care urmărește prețul în altul. Pe un eșantion mic, scenariile nu sunt neapărat în ordinea așteptată.
+
+## Teste
+
+`node trading/tests/walkforward.test.js` verifică:
+- semnalul pe 259 de lumânări;
+- lipsa privirii în viitor;
+- golurile în date;
+- intrarea la deschiderea următoare;
+- o poziție pe monedă;
+- ferestrele;
+- tranzacțiile tăiate de marginea ferestrei;
+- alegerea pe antrenare;
+- regula de bază sub 20 de tranzacții;
+- funding-ul pe decontarea de 8 ore.
