@@ -42,7 +42,8 @@ ok(fs.length === 3 && fs[0].testFrom === 90 * D && fs[1].trainFrom === 30 * D &&
 ok(fs.every(f => f.trainTo <= f.testFrom), 'testul vine mereu după antrenare');
 // 6. tranzacțiile sunt puse în fereastra în care s-au deschis și închis
 const row = (open, close, net, rf = 0.05, name) => ({ openedAt: open, closedAt: close, net, netUsdt: net * 10, riskFrac: rf, margin: 10, side: 'LONG', sym: 'BTC', name });
-ok(WF.inWin([row(5, 15, 0.1), row(5, 9, 0.1)], 0, 10).length === 1, 'tranzacție deschisă în fereastră dar închisă după ea: exclusă');
+ok(WF.inWin([row(5, 15, 0.1), row(5, 9, 0.1)], 0, 10).length === 1, 'antrenare: tranzacție deschisă în fereastră dar închisă după ea: exclusă');
+ok(WF.inTest([row(5, 15, 0.1), row(5, 9, 0.1), row(12, 13, 0.1)], 0, 10).length === 2, 'test: contează luna deschiderii, chiar dacă tranzacția se închide după');
 // 7. alegerea pe antrenare: cel mai bun candidat (în R) cu minimum 20 de tranzacții; altfel regula de bază
 const f1 = [{ trainFrom: 0, trainTo: 100, testFrom: 100, testTo: 200 }];
 const mk = (net, n, from) => Array.from({ length: n }, (_, j) => row(from + j, from + j + 0.5, net));

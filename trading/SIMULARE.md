@@ -209,3 +209,40 @@ Peste tot se folosesc aceleași cinci etichete:
 Etichetele apar în: Azi, Semnale (setup-uri, chenarul mare), notificări și lista de perechi.
 
 Modul Rapid și busola pe 15 minute poartă eticheta **EXPERIMENT**, inclusiv în notificări. Sunt separate de regulile v5: nu sunt testate walk-forward, nu intră în statistica principală și nu deblochează nimic.
+
+# Strategii noi: ideile ChatGPT (v21)
+
+Codul e în `js/strategies.js`. Rezultatele apar în același test walk-forward, după variante. Strategiile se doar testează: aplicația live rămâne pe v5.
+
+| | Strategie | Intrare | Stop / ieșire | Intervale |
+| --- | --- | --- | --- | --- |
+| 1 | Breakout Donchian (20, 55, 100, separat) | close peste maximul / sub minimul celor N lumânări **dinainte** | stop 2×ATR20 (Wilder); ieșire când close trece de canalul de 20, la deschiderea următoarei; fără țintă | 4h și 1 zi |
+| 2 | Squeeze + breakout | ATR20 sub percentila 20 (față de cele 100 de valori dinainte) în ultimele 10 lumânări, apoi close peste/sub canalul de 20 | stop 1,5×ATR20, țintă 3×ATR20, ieșire după 20 de lumânări | 4h și 1 zi |
+| 3 | Funding extrem | rata finalizată peste percentila 90 (SHORT) / sub 10 (LONG) din ultimele 180; apoi, în maximum 6 lumânări, close sub/peste canalul de 10; un singur eveniment cât timp rata rămâne extremă | stop 1,5×ATR20, țintă 2R, ieșire după 12 lumânări | doar 4h |
+
+## Cum se testează
+
+- **Reguli comune:**
+  - semnal doar pe lumânarea închisă, intrare la deschiderea următoarei, cu ordin de piață (taker) și slippage;
+  - stop intrabar, cu slippage dublu; la gap, ieșire la deschidere;
+  - ținta e ordin limită (maker);
+  - în aceeași lumânare, stopul e considerat primul;
+  - funding real la fiecare decontare;
+  - o singură poziție pe monedă, fără piramidare.
+- **Ferestre separate:**
+  - 4h: antrenare 180 de zile, test 30, pas 30;
+  - 1 zi: antrenare 365 de zile, test 30, pas 30.
+  - Baza v5 se măsoară pe aceleași luni de test.
+- **Același criteriu fix:** medie peste bază, Monte Carlo tot peste zero, minimum 100 de tranzacții, pe plus cu slippage stresat. Dacă niciuna nu trece, rezultatul e „niciuna nu trece”: pragurile nu se ajustează.
+- **Detalii pentru fiecare strategie:**
+  - LONG și SHORT separat;
+  - profit factor, scădere maximă, serie de pierderi;
+  - comisioane, slippage și funding, fiecare separat;
+  - media fără cele mai bune 2 tranzacții;
+  - spargerile eliminate de compresie și evenimentele de funding;
+  - tranzacțiile pe fiecare lună de test;
+  - rezultatul pe monede.
+
+## Corectură în v21
+
+La test, o tranzacție aparține lunii în care s-a **deschis**, chiar dacă se închide după. Înainte trebuia să se și închidă în aceeași lună. Asta tăia tocmai tranzacțiile lungi de trend și strica rezultatul. La antrenare rămâne regula strictă: deschisă și închisă în fereastră, ca alegerea să nu vadă viitorul. Pentru v5 diferența e mică: o poziție ține cel mult 72h înainte de profitul parțial.
