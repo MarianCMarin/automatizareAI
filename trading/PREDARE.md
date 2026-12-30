@@ -1,6 +1,6 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v17**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v18**.
 
 ## Ce face aplicația
 - **Ce dă:** semnale de intrare și de ieșire, Long și Short, pentru futures cu levier x2 sau x5 pe Pionex. Ordinele le pune Marian manual.
@@ -51,8 +51,22 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
      - pe antrenare media era −0,09 R;
      - optimist −0,13 R, stresat −0,26 R.
      Concluzie: regulile v5 pierd pe 1h după costuri, iar asta nu e ghinion. Orice variantă din Etapa 4 trebuie să bată acest −0,16 R pe lunile de test.
-4. **Variante A–G, testate separat față de bază (urmează).** Intră ca alți candidați în `walkForward()`, câte una pe rând. Exemple: filtru de volatilitate, sesiuni, ținte diferite.
-5. **Etichete și Rapid.** Etichetele SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE peste tot. Rapid marcat clar ca experiment.
+4. **Variante A–G, testate separat față de bază.** ✅ Făcută în v18. Fiecare variantă schimbă o regulă:
+   - A volatilitate;
+   - B sesiuni 07–20 UTC;
+   - C parțial la 1R;
+   - D trailing 2R;
+   - E stop 0,5%;
+   - F pantă EMA200;
+   - G interval 4h.
+
+   Toate se măsoară pe aceleași luni de test. „Trece” = peste bază, Monte Carlo tot peste zero și minimum 20 de tranzacții. Se arată și alegerea walk-forward între toți candidații. Regulile live rămân v5 până decide Marian. **Pe date reale încă nu e rulat.**
+5. **Etichete și Rapid.** ✅ Făcută în v18:
+   - SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE în Azi, Semnale și notificări;
+   - setup-ul nu mai e formulat ca recomandare;
+   - Rapid și busola marcate EXPERIMENT.
+
+**Toate cele 5 etape sunt făcute.** Urmează verificarea împreună cu Marian, pe telefon, și corecturile.
 
 ## Costuri reale Pionex (verificate din capturile lui Marian, 30.12.2026)
 - **Comisioane:** futures maker 0,020%, taker 0,050% (nivel VIP 0).

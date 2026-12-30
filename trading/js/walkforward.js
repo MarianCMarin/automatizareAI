@@ -47,12 +47,78 @@
         const rec = Pilot.walkReal(pos, [c], null, opt.funding);
         if (rec) { rec.track = 'wf'; rec.iv = opt.iv; rec.src = opt.src; trades.push(rec); pos = null; }
       }
+      // sig[i] e „LONG”/„SHORT” (semnal pe lumânarea i) sau { side, candle } când semnalul vine de pe alt interval (4h)
       if (!pos && sig[i] && i + 1 < candles.length && candles[i + 1].time - c.time === opt.ms) {
-        const np = Pilot.openReal(sym, sig[i], c, candles[i + 1], opt.leverage, opt.margin, opt.costs);
-        if (np) pos = np; else invalid++;
+        const side = sig[i].side || sig[i], sc = sig[i].candle || c;
+        const np = Pilot.openReal(sym, side, sc, candles[i + 1], opt.leverage, opt.margin, opt.costs, opt.cfg);
+        if (np) { if (opt.variant) np.variant = opt.variant; pos = np; } else invalid++;
       }
     }
     return { trades, invalid, openAtEnd: pos ? 1 : 0 };
+  }
+
+  // ---------- variantele din Etapa 4 ----------
+  // Fiecare variantă schimbă O SINGURĂ regulă față de bază (v5). Toate se testează pe aceleași luni nevăzute.
+  // Ele doar se testează: aplicația live rămâne pe v5 până decide Marian.
+  function atrPct(w, i, p = 14) { // ATR simplu pe 14 lumânări, ca procent din preț, la lumânarea i a ferestrei w
+    if (i < p) return null;
+    let s = 0;
+    for (let j = i - p + 1; j <= i; j++) s += Math.max(w[j].high - w[j].low, Math.abs(w[j].high - w[j - 1].close), Math.abs(w[j].low - w[j - 1].close));
+    return s / p / w[i].close;
+  }
+  const FILTERS = {
+    // A: volatilitate peste mediana ultimelor 200 de lumânări (în piață liniștită costurile mănâncă un R mai mare)
+    vol: (w, side, ms) => {
+      const n = w.length - 1, now = atrPct(w, n); if (now == null) return false;
+      const hist = []; for (let i = Math.max(14, n - 199); i <= n; i++) hist.push(atrPct(w, i));
+      hist.sort((a, b) => a - b);
+      return now >= hist[hist.length >> 1];
+    },
+    // B: doar semnale confirmate între 07:00 și 20:00 UTC (Londra + New York)
+    session: (w, side, ms) => { const h = new Date(w[w.length - 1].time + ms).getUTCHours(); return h >= 7 && h < 20; },
+    // F: trend mai strict: EMA200 urcă (LONG) sau coboară (SHORT) față de acum 24 de lumânări
+    slope: (w, side) => {
+      const e = Pilot.emaSeries(w.map(k => k.close), 200); if (e.length < 25) return false;
+      const d = e[e.length - 1] - e[e.length - 25];
+      return side === 'LONG' ? d > 0 : d < 0;
+    },
+  };
+  const VARIANTS = [
+    { id: 'A', name: 'Filtru de volatilitate', what: 'intră doar dacă ATR14 e peste mediana ultimelor 200 de lumânări', filter: 'vol' },
+    { id: 'B', name: 'Sesiuni', what: 'intră doar pe semnale confirmate între 07:00 și 20:00 UTC (10–23 ora României)', filter: 'session' },
+    { id: 'C', name: 'Țintă parțială 1R', what: 'jumătatea se închide la 1R în loc de 0,75R', cfg: { partialR: 1 } },
+    { id: 'D', name: 'Trailing 2R', what: 'după parțial, stopul urmărește prețul la 2R în loc de 1R', cfg: { trailR: 2 } },
+    { id: 'E', name: 'Stop mai strâns', what: 'stop la 0,5% dincolo de lumânarea semnalului în loc de 1%', cfg: { stopBuffer: 0.005 } },
+    { id: 'F', name: 'Trend mai strict', what: 'EMA200 trebuie să urce (LONG) sau să coboare (SHORT) față de acum 24 de lumânări', filter: 'slope' },
+    { id: 'G', name: 'Interval 4h', what: 'aceleași reguli pe lumânări de 4h în loc de 1h (ieșirile verificate tot pe 1h)', tf4h: true },
+  ];
+  // Păstrează doar semnalele de bază care trec filtrul variantei (filtrul vede tot doar lumânările până la i).
+  function filterSignals(candles, base, ms, fn) {
+    return base.map((side, i) => side && fn(candles.slice(Math.max(0, i + 1 - WF.WINDOW), i + 1), side, ms) ? side : null);
+  }
+  // Lumânări de 4h din cele de 1h: doar grupuri complete de 4 ore consecutive, aliniate la 00, 04, 08… UTC.
+  function to4h(candles) {
+    const out = [], H4 = 4 * HOUR;
+    for (let i = 0; i + 3 < candles.length; i++) {
+      const a = candles[i];
+      if (a.time % H4 !== 0) continue;
+      const g = candles.slice(i, i + 4);
+      if (g[3].time - a.time !== 3 * HOUR) continue;
+      out.push({ time: a.time, open: a.open, high: Math.max(...g.map(k => k.high)), low: Math.min(...g.map(k => k.low)), close: g[3].close, last: i + 3 });
+    }
+    return out;
+  }
+  // Semnalele de 4h puse pe ultima oră a lumânării de 4h: intrarea e la deschiderea orei următoare (= deschiderea 4h următoare).
+  function signals4h(candles) {
+    const c4 = to4h(candles), s4 = signals(c4, 4 * HOUR), out = new Array(candles.length).fill(null);
+    s4.forEach((side, j) => { if (side) out[c4[j].last] = { side, candle: c4[j] }; });
+    return out;
+  }
+  // Semnalele fiecărui candidat (baza + A–G) pentru o monedă.
+  function variantSignals(candles, ms, base) {
+    const out = { v5: base };
+    for (const v of VARIANTS) out[v.id] = v.filter ? filterSignals(candles, base, ms, FILTERS[v.filter]) : v.tf4h ? signals4h(candles) : base;
+    return out;
   }
 
   // Ferestrele: [antrenare 90 zile][test 30 zile], mutate cu 30 de zile, cât timp testul încape în date.
@@ -110,6 +176,27 @@
     };
   }
 
+  // Fiecare variantă față de bază, pe ACELEAȘI luni de test (fără alegere): câte tranzacții, media în R, net,
+  // în câte luni a bătut baza și intervalul Monte Carlo. „Trece” doar dacă media e peste bază ȘI tot intervalul e peste zero.
+  function compare(candidates, baseline, fs) {
+    const testRows = rows => fs.flatMap(f => inWin(rows, f.testFrom, f.testTo)).sort((a, b) => a.closedAt - b.closedAt);
+    const base = testRows(candidates[baseline]), baseR = expR(base);
+    const out = {};
+    for (const [name, rows] of Object.entries(candidates)) {
+      const t = testRows(rows), e = expR(t);
+      const ci = Stats.blockBootstrapCI(t.map(r => r.riskFrac > 0 ? r.net / r.riskFrac : 0));
+      let beat = 0, pos = 0, withT = 0;
+      for (const f of fs) {
+        const a = inWin(rows, f.testFrom, f.testTo), b = inWin(candidates[baseline], f.testFrom, f.testTo);
+        if (a.length) { withT++; if (sumUsdt(a) > 0) pos++; }
+        if (sumUsdt(a) > sumUsdt(b)) beat++;
+      }
+      out[name] = { n: t.length, expR: e, net: sumUsdt(t), ci, beatMonths: name === baseline ? null : beat, posMonths: pos, monthsWithTrades: withT,
+        passes: name !== baseline && e != null && baseR != null && e > baseR && !!ci && ci.lo > 0 && t.length >= Stats.MIN_SAMPLE };
+    }
+    return out;
+  }
+
   // Rata de funding istorică (Binance Futures, referință): ora decontării rotunjită la 8 ore.
   function fundingMap(rows) {
     const m = new Map();
@@ -117,6 +204,6 @@
     return m;
   }
 
-  const api = { WF, signals, simulate, folds, walkForward, summarize, fundingMap, inWin, expR, DAY };
+  const api = { WF, signals, simulate, folds, walkForward, summarize, fundingMap, inWin, expR, DAY, VARIANTS, FILTERS, filterSignals, to4h, signals4h, variantSignals, compare, atrPct };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.WalkForward = api;
 })(typeof self !== 'undefined' ? self : this);

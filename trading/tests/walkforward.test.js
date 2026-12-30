@@ -60,5 +60,36 @@ ok(sm.nFolds === fsAll.length && sm.perf.n <= wf2.oos.length && wf2.oos.every(r 
 // 9. funding istoric rotunjit la decontarea de 8 ore
 const fm = WF.fundingMap([{ fundingTime: 8 * H + 3, fundingRate: '0.0001' }]);
 ok(fm.get(8 * H) === 0.0001, 'rata de funding pusă pe decontarea de 8 ore');
+
+// ---------- Etapa 4: variantele A–G ----------
+{
+  const V = WF.VARIANTS;
+  ok(V.length === 7 && V.map(v => v.id).join('') === 'ABCDEFG', 'șapte variante, A–G');
+  ok(V.every(v => [v.filter, v.cfg, v.tf4h].filter(Boolean).length === 1 && (!v.cfg || Object.keys(v.cfg).length === 1)), 'fiecare variantă schimbă o singură regulă');
+  const vs = WF.variantSignals(K, H, sig);
+  ok(['A', 'B', 'F'].every(k => vs[k].every((x, i) => !x || x === sig[i])) && ['A', 'B'].every(k => vs[k].filter(Boolean).length < sig.filter(Boolean).length), 'filtrele A, B, F doar scot semnale de bază, nu adaugă');
+  ok(vs.C === sig && vs.D === sig && vs.E === sig, 'C, D, E au aceleași intrări ca baza (schimbă doar ieșirea sau stopul)');
+  // filtrele nu se uită în viitor
+  const vs2 = WF.variantSignals(K2, H, sig2);
+  ok(['A', 'B', 'F'].every(k => vs[k].slice(0, i0 + 1).every((x, i) => x === vs2[k][i])), 'filtrele nu depind de lumânările viitoare');
+  ok(WF.FILTERS.session([{ time: Date.UTC(2026, 0, 1, 6) }], 'LONG', H) === true && WF.FILTERS.session([{ time: Date.UTC(2026, 0, 1, 20) }], 'LONG', H) === false, 'sesiunea: semnal confirmat la 07:00 intră, la 21:00 nu');
+  // 4h: grupuri complete aliniate, semnal pus pe ultima oră, intrarea la deschiderea 4h următoare
+  const c4 = WF.to4h(K);
+  ok(c4.every(k => k.time % (4 * H) === 0) && c4[0].close === K[c4[0].last].close && c4[0].high === Math.max(...K.slice(c4[0].last - 3, c4[0].last + 1).map(k => k.high)), 'lumânări de 4h corecte din 1h');
+  const j = vs.G.findIndex(Boolean);
+  ok(j > 0 && (K[j + 1].time % (4 * H)) === 0 && vs.G[j].candle.time === K[j].time - 3 * H, 'semnalul 4h: intrarea la deschiderea lumânării de 4h următoare');
+  // parametrii variantei schimbă doar ce trebuie
+  const cfgPos = P.openReal('BTC', 'LONG', { time: 0, open: 100, high: 101, low: 99, close: 100 }, { time: H, open: 100, high: 100, low: 100, close: 100 }, 5, 10, costs, { partialR: 1 });
+  const basePos = P.openReal('BTC', 'LONG', { time: 0, open: 100, high: 101, low: 99, close: 100 }, { time: H, open: 100, high: 100, low: 100, close: 100 }, 5, 10, costs);
+  ok(Math.abs(P.partialPrice(cfgPos) - (cfgPos.entry + cfgPos.risk)) < 1e-12 && Math.abs(P.partialPrice(basePos) - (basePos.entry + 0.75 * basePos.risk)) < 1e-12 && basePos.cfg === undefined, 'C: parțial la 1R; fără variantă rămâne 0,75R');
+  const eP = P.openReal('BTC', 'LONG', { time: 0, open: 100, high: 101, low: 99, close: 100 }, { time: H, open: 100, high: 100, low: 100, close: 100 }, 5, 10, costs, { stopBuffer: 0.005 });
+  ok(Math.abs(eP.stop - 99 * 0.995) < 1e-12 && Math.abs(basePos.stop - 99 * 0.99) < 1e-12, 'E: stop la 0,5%; baza la 1%');
+  // comparația: trece doar peste bază ȘI cu tot intervalul peste zero ȘI minimum 20 de tranzacții
+  const fsC = [{ trainFrom: 0, trainTo: 100, testFrom: 100, testTo: 1000 }];
+  const many = (net, n) => Array.from({ length: n }, (_, k) => row(100 + k * 10, 105 + k * 10, net + (k % 2 ? 0.001 : -0.001)));
+  const cmp = WF.compare({ v5: many(-0.01, 30), X: many(0.02, 30), Y: many(-0.005, 30), Z: many(0.05, 5) }, 'v5', fsC);
+  ok(cmp.X.passes && !cmp.Y.passes && !cmp.Z.passes && !cmp.v5.passes, 'trece doar varianta peste bază, cu interval peste zero și eșantion suficient');
+  ok(cmp.Y.expR > cmp.v5.expR && !cmp.Y.passes, 'mai bună decât baza dar tot pe minus: nu trece');
+}
 console.log(fails ? `${fails} FAIL` : 'ALL OK');
 process.exitCode = fails ? 1 : 0;

@@ -154,7 +154,7 @@ function replay(tid, sym, big, fine, now, events) {
         if (!next) break;
         const np = Pilot.openReal(sym, r.side, c, next, S.settings.leverage, S.settings.margin, Pilot.costs(S.settings));
         if (np) { np.track = tid; np.src = big.src; np.iv = T.iv; st.positions[sym] = np; events.push({ type: 'opened', pos: np, tid }); }
-        else events.push({ type: 'invalid', sym, side: r.side, tid });
+        else { events.push({ type: 'invalid', sym, side: r.side, tid }); (S.invalidAt = S.invalidAt || {})[tid + ':' + sym] = c.time; }
       }
     }
     st.cursor[sym] = c.time;
@@ -234,12 +234,12 @@ const DIR = { LONG: 'LONG (Buy)', SHORT: 'SHORT (Sell)' };
 function notifyEvent(e) {
   const tf = e.tid ? ` · ${TRACKS[e.tid].label}` : '';
   if (e.type === 'opened') { const p = e.pos, part = p.entry + (p.side === 'LONG' ? 1 : -1) * P.PARTIAL_R * p.risk;
-    notify(`INTRĂ ${DIR[p.side]} ${p.sym} x${p.leverage}${tf}`, `Intrare ${fmt(p.entry)} · stop-loss ${fmt(p.stop)} · închizi jumătate la ${fmt(part)}`); }
-  if (e.type === 'invalid') notify(`SETUP INVALIDAT ${e.sym}`, `Semnal ${DIR[e.side]}, dar prețul de intrare era deja dincolo de stop. Nu intru.`);
+    notify(`${LABEL[p.side]} ${p.sym} x${p.leverage}${tf}`, `Pe hârtie: intrare ${fmt(p.entry)} · stop-loss ${fmt(p.stop)} · jumătate la ${fmt(part)}`); }
+  if (e.type === 'invalid') notify(`${LABEL.INVALID} ${e.sym}${tf}`, `Setup ${DIR[e.side]}, dar prețul de intrare era deja dincolo de stop. Nu intru.`);
   if (e.type === 'partial') notify(`ÎNCHIDE JUMĂTATE ${e.sym}`, `Prețul a atins ${fmt(e.price)}. Închide 50% și mută stop-loss-ul la intrare.`);
   if (e.type === 'stopmove') notify(`MUTĂ STOP-LOSS ${e.pos.sym}`, `Mută stop-loss-ul la ${fmt(e.pos.stop)} (urmărește prețul, profitul rămas e protejat).`);
-  if (e.type === 'rapidOpen') { const p = e.pos; notify(`RAPID: INTRĂ ${DIR[p.dir > 0 ? 'LONG' : 'SHORT']} ${p.sym} x${p.leverage}`, `Intrare ${fmt(p.entry)} · țintă ${fmt(p.tp)} · stop-loss ${fmt(p.sl)} · ieși cel târziu la ${new Date(p.openedAt + 15 * 60000).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}`); }
-  if (e.type === 'rapidClose') notify(`RAPID: IEȘI din ${e.rec.sym}`, `Ieșire la ${fmt(e.rec.exit)} (${e.rec.reason}) · ${pct(e.rec.net)} pe marjă`);
+  if (e.type === 'rapidOpen') { const p = e.pos; notify(`RAPID · EXPERIMENT: ${DIR[p.dir > 0 ? 'LONG' : 'SHORT']} ${p.sym} x${p.leverage}`, `Intrare ${fmt(p.entry)} · țintă ${fmt(p.tp)} · stop-loss ${fmt(p.sl)} · ieși cel târziu la ${new Date(p.openedAt + 15 * 60000).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}`); }
+  if (e.type === 'rapidClose') notify(`RAPID · EXPERIMENT: IEȘI din ${e.rec.sym}`, `Ieșire la ${fmt(e.rec.exit)} (${e.rec.reason}) · ${pct(e.rec.net)} pe marjă`);
   if (e.type === 'closed') notify(`IEȘI din ${e.rec.sym} ${DIR[e.rec.side]}${tf}`, `Ieșire la ${fmt(e.rec.exit)} (${e.rec.reason}) · ${pct(e.rec.net)} pe marjă`);
 }
 
@@ -278,6 +278,17 @@ const COLORS = { BTC: '#f7931a', ETH: '#7b8cff', SOL: '#14f195', XRP: '#c9d1e3',
 const allOpen = () => TRACK_IDS.flatMap(t => Object.values(S.tracks[t].positions));
 const allLog = () => TRACK_IDS.flatMap(t => S.tracks[t].log);
 const WORD = { LONG: 'CUMPĂRĂ', SHORT: 'VINDE' };
+// Etapa 5: aceleași cinci etichete peste tot. Un SETUP e doar ce dau regulile pe lumânarea închisă, nu o recomandare.
+const LABEL = { LONG: 'SETUP LONG', SHORT: 'SETUP SHORT', WAIT: 'AȘTEAPTĂ', INVALID: 'SETUP INVALIDAT', DATA: 'DATE INSUFICIENTE' };
+function stateOf(tid, sym) {
+  const m = market[tid][sym];
+  if (!m || m.bad || !m.lastClosed || m.read.missing) return 'DATA';
+  if (!m.read.side) return 'WAIT';
+  return S.invalidAt && S.invalidAt[tid + ':' + sym] === m.lastClosed.time ? 'INVALID' : m.read.side;
+}
+const badge = st => `<span class="lbl-${st.toLowerCase()}">${LABEL[st]}</span>`;
+// Dacă testul walk-forward a arătat că regulile de bază pierd pe lunile nevăzute, o spunem lângă fiecare setup.
+const wfLoses = () => wfResult && wfResult.scen && wfResult.scen[wfResult.main] && wfResult.scen[wfResult.main].expRAll < 0;
 const SLIP_NAME = { optimist: 'Optimist', baza: 'De bază', stresat: 'Stresat' };
 const SLIP_TXT = {
   optimist: 'Optimist: 0,01% la fiecare ordin de piață, 0,02% la stop.',
@@ -414,27 +425,31 @@ function hero(tid, sym) {
   if (market[tid][sym].bad) {
     const T = TRACKS[tid], m = market[tid][sym];
     return `<div class="hero wait"><div class="row1"><div class="orb">${ORB.WAIT}</div>
-      <div><div class="word" style="font-size:24px">DATE INSUFICIENTE — AȘTEAPTĂ</div><div class="sub">${esc(sym)}/USDT · ${T.label}</div></div></div>
+      <div><div class="word" style="font-size:24px">${LABEL.DATA}</div><div class="sub">${esc(sym)}/USDT · ${T.label}</div></div></div>
       <div class="why">Nu emit semnal nou pe date incomplete sau vechi: ${esc(m.bad)}. Reîncerc la următoarea actualizare.</div>
       <div class="dataline">${dataLine(m, T)}</div></div>`;
   }
-  const T = TRACKS[tid], m = market[tid][sym], r = m.read, x = readings(m, tid), side = r.side;
+  const T = TRACKS[tid], m = market[tid][sym], r = m.read, x = readings(m, tid), st = stateOf(tid, sym);
+  const side = st === 'LONG' || st === 'SHORT' ? st : null;
   const kind = side ? side.toLowerCase() : 'wait';
   const label = x.agree >= 7 ? 'puternic' : x.agree >= 5 ? 'mediu' : 'slab';
   const leanTxt = x.lean > 0 ? 'în sus' : x.lean < 0 ? 'în jos' : 'neutru';
   const validTo = m.lastClosed.time + 2 * T.ms;
   const pos = S.tracks[tid].positions[sym];
   const sub = side
-    ? `Semnal pilot · ${sym}/USDT · ${T.label} · valabil până la ${hm(validTo)}`
+    ? `Setup după regulile ${P.RULES_VERSION.split('_')[0]} · ${sym}/USDT · ${T.label} · valabil până la ${hm(validTo)}`
     : `${sym}/USDT · ${T.label} · piața înclină ${leanTxt} (${x.agree} din 8)`;
   let action = '';
   if (side) action = pos && pos.openedAt === m.lastClosed.time + T.ms
     ? `Auto-trade pe hârtie a intrat ${WORD[side]} la ${fmt(pos.entry)}, x${pos.leverage}.`
-    : T.real ? `Deschide ${WORD[side]} pe ${sym}, x${S.settings.leverage}, doar cu stop-loss.` : 'Experiment 15m: doar pe hârtie, nu pentru bani reali.';
+    : !T.real ? 'Experiment 15m: doar pe hârtie, nu pentru bani reali.'
+    : wfLoses() ? 'Doar pe hârtie. În testul walk-forward, regulile de bază au pierdut pe lunile nevăzute: setup-ul nu e o recomandare de intrare.'
+    : `Setup, nu recomandare: dacă intri, doar cu stop-loss, x${S.settings.leverage} maxim. Nicio regulă nu e încă confirmată pe profit după costuri.`;
+  else if (st === 'INVALID') action = `${LABEL.INVALID}: semnal ${WORD[r.side]}, dar lumânarea următoare a deschis deja dincolo de stop. Nu se intră.`;
   else if (pos) action = `Poziție ${WORD[pos.side]} deschisă pe hârtie: <span class="${cls(unrealized(pos, m.price))}">${pct(unrealized(pos, m.price))}</span>`;
   return `<div class="hero ${kind}">
     <div class="row1"><div class="orb">${ORB[side || 'WAIT']}</div>
-      <div><div class="word">${side ? WORD[side] : 'AȘTEAPTĂ'}</div><div class="sub">${esc(sub)}</div></div></div>
+      <div><div class="word" ${st === 'INVALID' ? 'style="font-size:26px"' : ''}>${LABEL[st]}</div><div class="sub">${esc(sub)}</div></div></div>
     <div class="why">${esc(Pilot.explain(r))}</div>
     <div class="strength"><div class="lbl"><span>Forța semnalului</span><b>${label}</b></div>
       <div class="segbar">${Array.from({ length: 8 }, (_, i) => `<i class="${i < x.agree ? 'on' : ''}"></i>`).join('')}</div></div>
@@ -466,33 +481,35 @@ function entryBoard() {
   const live = [];
   for (const tid of TRACK_IDS) for (const sym of SYMBOLS) {
     const m = market[tid][sym];
-    if (m && !m.bad && m.read.side) live.push({ tid, sym, m, p: Pilot.plan(m.read.side, m.lastClosed, S.settings.leverage) });
+    const st = stateOf(tid, sym);
+    if (st === 'LONG' || st === 'SHORT' || st === 'INVALID') live.push({ tid, sym, m, st, p: st === 'INVALID' ? null : Pilot.plan(m.read.side, m.lastClosed, S.settings.leverage) });
   }
   live.sort((a, b) => (a.tid === 'h1' ? 0 : 1) - (b.tid === 'h1' ? 0 : 1));
   const loaded = SYMBOLS.filter(s => market.h1[s]).length;
   if (!loaded) return '';
-  const card = ({ tid, sym, m, p }) => {
+  const card = ({ tid, sym, m, p, st }) => {
     const long = m.read.side === 'LONG', until = m.lastClosed.time + 2 * TRACKS[tid].ms;
-    return `<div class="entry ${long ? 'long' : 'short'}" data-pick="${tid}:${sym}">
-      <div class="eh"><b>${long ? '⬆' : '⬇'} INTRĂ ${DIR[m.read.side]} ${sym}</b><span class="tag">${TRACKS[tid].label}${tid === 'h1' ? '' : ' · experiment'}</span></div>
+    return `<div class="entry ${st === 'INVALID' ? '' : long ? 'long' : 'short'}" data-pick="${tid}:${sym}">
+      <div class="eh"><b>${st === 'INVALID' ? '✕' : long ? '⬆' : '⬇'} ${LABEL[st]} · ${sym}</b><span class="tag">${TRACKS[tid].label}${tid === 'h1' ? '' : ' · experiment'}</span></div>
       ${p ? `<div class="ep"><span>Intrare<br><b>${fmt(p.entry)}</b></span><span>Stop-loss<br><b class="neg">${fmt(p.stop)}</b></span><span>Profit parțial<br><b class="pos">${fmt(p.partial)}</b></span></div>` : ''}
       <small class="muted">Valabil până la ${new Date(until).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })} · atinge pentru detalii</small>
     </div>`;
   };
-  if (live.length) return `<div class="board"><h3>Semnale de intrare acum <small>${live.length}</small></h3>${live.map(card).join('')}</div>`;
+  if (live.length) return `<div class="board"><h3>Setup-uri acum <small>${live.length}</small></h3>${live.map(card).join('')}
+    <p class="muted">Un setup înseamnă doar că regulile ${P.RULES_VERSION.split('_')[0]} s-au îndeplinit pe lumânarea închisă. ${wfLoses() ? 'În testul walk-forward aceste reguli au pierdut: nu sunt recomandări de intrare.' : 'Nu e o recomandare de intrare.'}</p></div>`;
   const last = TRACK_IDS.flatMap(tid => SYMBOLS.map(s => lastSignal(tid, s))).filter(Boolean).sort((a, b) => b.time - a.time);
   const l1 = last.find(x => x.tid === 'h1'), l15 = last.find(x => x.tid === 'm15');
-  const line = (x, span) => x ? `<b>${WORD[x.side]} ${x.sym}</b> pe ${TRACKS[x.tid].label}, ${ago(x.time)} (la ${fmt(x.price)})` : `niciunul în ultimele ${span}`;
-  return `<div class="board none"><h3>Semnale de intrare acum</h3>
-    <p><b>Niciun semnal de intrare acum</b> pe cele ${loaded} monede.</p>
-    <p class="muted">Ultimul semnal pe 1h: ${line(l1, '3 zile')}.<br>Ultimul pe 15m (experiment): ${line(l15, '18 ore')}.</p>
+  const line = (x, span) => x ? `<b>${LABEL[x.side]} ${x.sym}</b> pe ${TRACKS[x.tid].label}, ${ago(x.time)} (la ${fmt(x.price)})` : `niciunul în ultimele ${span}`;
+  return `<div class="board none"><h3>Setup-uri acum</h3>
+    <p><b>${LABEL.WAIT}</b>: niciun setup pe cele ${loaded} monede.</p>
+    <p class="muted">Ultimul setup pe 1h: ${line(l1, '3 zile')}.<br>Ultimul pe 15m (experiment): ${line(l15, '18 ore')}.</p>
     <p class="muted">Verific la fiecare lumânare închisă. ${S.settings.notify ? 'Îți trimit notificare când apare unul.' : 'Pornește notificările din Profil ca să afli imediat.'}</p></div>`;
 }
 function renderSemnale() {
   const T = TRACKS[sigTid], mk = market[sigTid];
   const seg = `<div class="seg">${TRACK_IDS.map(t => `<button data-sigtid="${t}" class="${t === sigTid ? 'on' : ''}">${TRACKS[t].name}</button>`).join('')}</div>`;
   const chips = SYMBOLS.map(s => {
-    const sd = mk[s] && mk[s].read.side;
+    const st0 = mk[s] ? stateOf(sigTid, s) : 'DATA', sd = st0 === 'LONG' || st0 === 'SHORT' ? st0 : null;
     return `<button data-sym="${s}" class="${s === sigSym ? 'on' : ''}">${s}${NEW.includes(s) ? '<sup>nou</sup>' : ''}${sd ? `<span class="dot ${sd.toLowerCase()}"></span>` : ''}</button>`;
   }).join('');
   const m = mk[sigSym];
@@ -682,7 +699,8 @@ function renderCompass() {
        în medie <b class="${st.avg >= 0 ? 'pos' : 'neg'}">${st.avg >= 0 ? '+' : ''}${(st.avg * 100).toFixed(2)}%</b> din marjă pe tranzacție la x${S.settings.leverage}.
        ${st.avg < 0 ? '<br><b>Iese pe minus după comisioane: nu pune bani pe ea.</b>' : st.n < 100 ? '<br>Iese pe plus, dar sunt prea puține tranzacții ca să fie sigur.' : '<br>Iese pe plus pe istoric; urmărește și rezultatul live de mai sus.'}`;
   return `<div class="card compass">
-    <h3>Încotro în următoarele 15 min</h3>
+    <h3>Încotro în următoarele 15 min <small class="exp">EXPERIMENT</small></h3>
+    <p class="muted" style="margin-top:-4px">Separat de regulile ${P.RULES_VERSION.split('_')[0]}: nu e testat walk-forward, nu intră în statistica principală și nu deblochează nimic.</p>
     <button class="btn cd"><i class="cdbar"></i><span>Următoarea citire în <b class="cdnum" data-at="${next}" data-ms="${15 * 60000}">--:--</b></span></button>
     ${rapidBoard()}
     ${list.map(row).join('')}
@@ -696,11 +714,11 @@ function renderAzi() {
   if (!ready.length) { $('#aziDyn').innerHTML = '<p class="muted">Se încarcă cotațiile…</p>'; return; }
   const rows = ready.map(s => ({ s, m: mk[s], x: readings(mk[s], 'h1') }))
     .sort((a, b) => (!!b.m.read.side - !!a.m.read.side) || (b.x.agree - a.x.agree));
-  const active = rows.filter(r => r.m.read.side);
+  const active = rows.filter(r => ['LONG', 'SHORT'].includes(stateOf('h1', r.s)));
   const downs = rows.filter(r => r.x.lean < 0).length, ups = rows.filter(r => r.x.lean > 0).length;
   const head = active.length
-    ? `${active.length === 1 ? 'Un semnal activ' : active.length + ' semnale active'}: ${active.map(r => `${WORD[r.m.read.side]} ${r.s}`).join(', ')}`
-    : `Niciun semnal acum. ${downs > ups ? `Piața înclină în jos pe ${downs} din ${rows.length} monede.` : ups > downs ? `Piața înclină în sus pe ${ups} din ${rows.length} monede.` : 'Piața e mixtă.'}`;
+    ? `${active.length === 1 ? 'Un setup activ' : active.length + ' setup-uri active'}: ${active.map(r => `${LABEL[r.m.read.side]} ${r.s}`).join(', ')}`
+    : `${LABEL.WAIT}: niciun setup acum. ${downs > ups ? `Piața înclină în jos pe ${downs} din ${rows.length} monede.` : ups > downs ? `Piața înclină în sus pe ${ups} din ${rows.length} monede.` : 'Piața e mixtă.'}`;
   const todayClosed = allLog().filter(r => r.closedAt >= day0);
   const m15 = SYMBOLS.filter(s => market.m15[s] && market.m15[s].read.side);
   const todayUsd = todayClosed.reduce((a, r) => a + r.net * r.margin, 0);
@@ -712,7 +730,7 @@ function renderAzi() {
       <div class="date">${now.toLocaleDateString('ro-RO', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <div class="head">${esc(head)}</div>
       <div class="timeline"><div class="track"></div>${marks.map(k => `<i class="mk" style="left:${at(k.t)};background:${k.c}"></i>`).join('')}<div class="now" style="left:${at(Date.now())}"></div></div>
-      ${m15.length ? `<div class="date" style="margin-top:8px">Experiment 15m: ${m15.map(s => `${WORD[market.m15[s].read.side]} ${s}`).join(', ')}</div>` : ''}
+      ${m15.length ? `<div class="date" style="margin-top:8px">Experiment 15m: ${m15.map(s => `${LABEL[stateOf('m15', s)]} ${s}`).join(', ')}</div>` : ''}
       <div class="timeline labels" style="height:auto"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
     </div>
     <div class="kpis" style="margin-top:12px">
@@ -725,7 +743,7 @@ function renderAzi() {
       const sd = m.read.side, lean = sd || (x.lean > 0 ? 'LONG' : x.lean < 0 ? 'SHORT' : null);
       return `<div class="pair" data-goto="${s}">
         <div class="coin" style="background:${COLORS[s]}22;color:${COLORS[s]}">${s[0]}</div>
-        <div class="nm"><b>${s}/USDT${NEW.includes(s) ? ' <sup class="muted">nou</sup>' : ''}</b><small>${sd ? WORD[sd] + ' acum' : `${x.agree} din 8 ${x.lean > 0 ? 'în sus' : x.lean < 0 ? 'în jos' : ''}`}</small></div>
+        <div class="nm"><b>${s}/USDT${NEW.includes(s) ? ' <sup class="muted">nou</sup>' : ''}</b><small>${(st => st === 'WAIT' ? `${LABEL.WAIT} · ${x.agree} din 8 ${x.lean > 0 ? 'în sus' : x.lean < 0 ? 'în jos' : ''}` : badge(st))(stateOf('h1', s))}</small></div>
         ${spark(x.spark24, x.change24)}
         <div class="ch"><div>${fmt(m.price)}</div><small class="${cls(x.change24)}">${pct(x.change24)}</small></div>
         </div>`;
@@ -832,7 +850,9 @@ async function runWalkForward() {
   if (wfState.running) return;
   wfState = { running: true, msg: 'Pornesc…', err: null }; render();
   const s = S.settings, until = Math.floor(Date.now() / HOUR) * HOUR, from = until - WF_MONTHS * 30 * WalkForward.DAY;
-  const scen = Object.keys(Pilot.SLIPPAGE), trades = Object.fromEntries(scen.map(k => [k, []]));
+  // candidații: baza (v5) și variantele A–G (Etapa 4), fiecare cu o singură regulă schimbată
+  const CANDS = ['v5', ...WalkForward.VARIANTS.map(v => v.id)];
+  const scen = Object.keys(Pilot.SLIPPAGE), trades = Object.fromEntries(scen.map(k => [k, Object.fromEntries(CANDS.map(c => [c, []]))]));
   const info = { coins: [], missing: [], fundingKnown: 0, fundingEst: 0, invalid: 0, openAtEnd: 0, first: Infinity, last: 0 };
   try {
     for (const sym of SYMBOLS) {
@@ -844,10 +864,14 @@ async function runWalkForward() {
       wfState.msg = `Calculez semnalele ${sym}…`; render();
       await new Promise(r => setTimeout(r, 0));
       const sig = WalkForward.signals(K, HOUR);
-      for (const k of scen) {
-        const res = WalkForward.simulate(sym, K, sig, { ms: HOUR, leverage: s.leverage, margin: s.margin, costs: Pilot.costs({ ...s, slip: k }), iv: '1h', src: 'Binance (istoric)', funding: (x, t) => fm.has(t) ? fm.get(t) : null });
-        trades[k].push(...res.trades);
-        if (k === Pilot.costs(s).slipName) { info.invalid += res.invalid; info.openAtEnd += res.openAtEnd; res.trades.forEach(r => { info.fundingKnown += r.fundingN - r.fundingEst; info.fundingEst += r.fundingEst; }); }
+      wfState.msg = `Testez variantele A–G pe ${sym}…`; render();
+      await new Promise(r => setTimeout(r, 0));
+      const vs = WalkForward.variantSignals(K, HOUR, sig);
+      for (const k of scen) for (const c of CANDS) {
+        const v = WalkForward.VARIANTS.find(x => x.id === c);
+        const res = WalkForward.simulate(sym, K, vs[c], { ms: HOUR, leverage: s.leverage, margin: s.margin, costs: Pilot.costs({ ...s, slip: k }), cfg: v && v.cfg, variant: c, iv: v && v.tf4h ? '4h' : '1h', src: 'Binance (istoric)', funding: (x, t) => fm.has(t) ? fm.get(t) : null });
+        trades[k][c].push(...res.trades);
+        if (c === 'v5' && k === Pilot.costs(s).slipName) { info.invalid += res.invalid; info.openAtEnd += res.openAtEnd; res.trades.forEach(r => { info.fundingKnown += r.fundingN - r.fundingEst; info.fundingEst += r.fundingEst; }); }
       }
       info.coins.push(sym); info.first = Math.min(info.first, K[0].time); info.last = Math.max(info.last, K[K.length - 1].time + HOUR);
     }
@@ -856,10 +880,16 @@ async function runWalkForward() {
     const fs = WalkForward.folds(info.first + WalkForward.WF.CONTIGUOUS * HOUR, info.last);
     const out = { at: Date.now(), rules: P.RULES_VERSION, leverage: s.leverage, margin: s.margin, balance: balance(), main: Pilot.costs(s).slipName, info, wf: WalkForward.WF, scen: {} };
     for (const k of scen) {
-      const wf = WalkForward.walkForward({ [P.RULES_VERSION]: trades[k] }, P.RULES_VERSION, fs);
+      const wf = WalkForward.walkForward({ v5: trades[k].v5 }, 'v5', fs);
       const sm = WalkForward.summarize(wf, balance());
       delete sm.perf.account.taken; delete sm.perf.account.skipped; delete sm.perf.account.curve;
-      out.scen[k] = { ...sm, folds: wf.folds.map(f => ({ testFrom: f.testFrom, testTo: f.testTo, train: f.train, test: f.test, enough: f.enough, pick: f.pick })) };
+      // Etapa 4: fiecare variantă față de bază pe aceleași luni, plus alegerea walk-forward între toți candidații
+      const cmp = WalkForward.compare(trades[k], 'v5', fs);
+      Object.values(cmp).forEach(c => { if (c.ci) c.ci = { lo: c.ci.lo, hi: c.ci.hi }; });
+      const swf = WalkForward.walkForward(trades[k], 'v5', fs), ss = WalkForward.summarize(swf, balance());
+      const sel = { nAll: ss.nAll, expRAll: ss.expRAll, netAll: ss.netAll, ciR: ss.ciR, positiveFolds: ss.positiveFolds, foldsWithTrades: ss.foldsWithTrades,
+        picks: swf.folds.map(f => ({ testFrom: f.testFrom, pick: f.pick, trainR: f.train.expR, testR: f.test.expR, testN: f.test.n, testNet: f.test.net })) };
+      out.scen[k] = { ...sm, folds: wf.folds.map(f => ({ testFrom: f.testFrom, testTo: f.testTo, train: f.train, test: f.test, enough: f.enough, pick: f.pick })), cmp, sel };
     }
     wfResult = out;
     try { localStorage.setItem(WF_KEY, JSON.stringify(out)); } catch (e) {}
@@ -867,9 +897,32 @@ async function runWalkForward() {
   } catch (e) { wfState = { running: false, msg: '', err: e.message }; }
   render();
 }
+// Etapa 4: fiecare variantă pe aceleași luni de test ca baza. „Trece” = medie peste bază, tot intervalul Monte Carlo
+// peste zero și cel puțin 20 de tranzacții. Chiar și așa, schimbarea regulilor live e decizia lui Marian.
+function variantsPanel(R, x) {
+  if (!x.cmp) return '<p class="note">Rezultatul salvat e dinaintea variantelor. Apasă „Refă testul walk-forward” ca să vezi variantele A–G.</p>';
+  const V = WalkForward.VARIANTS, b = x.cmp.v5, n = x.folds.length;
+  const ci = c => c.ci ? `${num(c.ci.lo)} … ${num(c.ci.hi)}` : '–';
+  const row = (id, name, c) => `<tr><td><b>${id}</b></td><td>${esc(name)}</td><td>${c.n}</td><td class="${cls(c.expR)}">${num(c.expR)}</td><td class="${cls(c.net)}">${usd(c.net)}</td><td>${c.beatMonths == null ? '–' : c.beatMonths + '/' + n}</td><td>${ci(c)}</td><td>${c.beatMonths == null ? 'bază' : c.passes ? '<b class="up">trece</b>' : '<span class="down">nu</span>'}</td></tr>`;
+  const passed = V.filter(v => x.cmp[v.id] && x.cmp[v.id].passes);
+  const best = V.filter(v => x.cmp[v.id]).sort((p, q) => (x.cmp[q.id].expR ?? -9) - (x.cmp[p.id].expR ?? -9))[0];
+  const verdictTxt = passed.length
+    ? `<b>${passed.map(v => v.id).join(', ')} ${passed.length === 1 ? 'trece' : 'trec'} testul pe lunile nevăzute.</b><small>Cu 7 variante testate deodată, una poate trece și din noroc. O variantă devine candidat doar dacă o confirmă și lunile următoare, pe hârtie. Schimbarea regulilor live e decizia ta: aplicația rămâne pe ${esc(R.rules)} până spui tu.</small>`
+    : `<b>Nicio variantă nu trece.</b><small>Niciuna nu are, pe lunile nevăzute, o medie peste bază cu tot intervalul Monte Carlo peste zero. Cea mai bună medie: ${best ? `${best.id} (${esc(best.name)}), ${num(x.cmp[best.id].expR)} R` : '–'}, față de baza ${num(b.expR)} R. Nu există încă o regulă cu avantaj demonstrat după costuri.</small>`;
+  const sel = x.sel, d = t => new Date(t).toLocaleDateString('ro-RO', { day: '2-digit', month: '2-digit' });
+  const picks = sel.picks.map(f => `<tr><td>${d(f.testFrom)}</td><td><b>${f.pick === 'v5' ? 'bază' : f.pick}</b></td><td class="${cls(f.trainR)}">${num(f.trainR)}</td><td>${f.testN}</td><td class="${cls(f.testR)}">${num(f.testR)}</td><td class="${cls(f.testNet)}">${usd(f.testNet)}</td></tr>`).join('');
+  return `<div class="verdict ${passed.length ? 'ok' : ''}">${verdictTxt}</div>
+    <div class="card" style="padding:6px 10px"><table class="mini"><tr><th></th><th>Varianta</th><th>n</th><th>R medie</th><th>Net</th><th>Peste bază</th><th>MC 90% (R)</th><th></th></tr>
+      ${row('–', 'Baza ' + R.rules.split('_')[0], b)}${V.map(v => x.cmp[v.id] ? row(v.id, v.name, x.cmp[v.id]) : '').join('')}</table>
+      <small class="muted">Aceleași ${n} luni de test pentru toate, fiecare tranzacție cu marja de ${R.margin} USDT. „Peste bază” = în câte luni varianta a câștigat mai mult (sau a pierdut mai puțin) decât baza. Trece doar cu medie peste bază, tot intervalul peste zero și minimum ${Stats.MIN_SAMPLE} tranzacții.</small>
+      <details><summary>Ce schimbă fiecare variantă</summary><table class="mini">${V.map(v => `<tr><td><b>${v.id}</b></td><td>${esc(v.name)}: ${esc(v.what)}</td></tr>`).join('')}</table></details></div>
+    <div class="card" style="padding:6px 10px"><b>Alegerea walk-forward între bază și A–G</b>
+      <p class="muted" style="margin:4px 0">În fiecare lună de test se folosește candidatul cu cea mai bună medie în R pe cele 90 de zile dinainte (minimum ${R.wf.MIN_TRAIN_TRADES} tranzacții). Așa se vede dacă „alegerea celei mai bune” ar fi mers pe date nevăzute: ${sel.nAll} tranzacții, medie <b class="${cls(sel.expRAll)}">${num(sel.expRAll)} R</b>, net ${usd(sel.netAll)}, ${sel.positiveFolds} din ${sel.foldsWithTrades} luni pe plus${sel.ciR ? `, Monte Carlo ${num(sel.ciR.lo)} … ${num(sel.ciR.hi)} R. ${ciText(sel.ciR)}` : '.'}</p>
+      <table class="mini"><tr><th>Luna din</th><th>Ales</th><th>Antr. R</th><th>Test n</th><th>Test R</th><th>Test net</th></tr>${picks}</table></div>`;
+}
 function wfPanel() {
   const btn = `<button class="btn ghost" data-act="wf" ${wfState.running ? 'disabled' : ''}>${wfState.running ? esc(wfState.msg) : wfResult ? 'Refă testul walk-forward' : `Rulează testul walk-forward (${WF_MONTHS} luni, 1h)`}</button>`;
-  const intro = `<p class="note">Regula se alege pe 90 de zile și se verifică pe următoarele 30, pe care nu le-a văzut. Apoi fereastra se mută cu o lună. Contează doar lunile de test, puse cap la cap. Acum există un singur candidat, regulile de bază (${P.RULES_VERSION}); variantele A–G intră în Etapa 4. Testul nu atinge istoricul simulării și nu deblochează nimic.</p>`;
+  const intro = `<p class="note">Regula se alege pe 90 de zile și se verifică pe următoarele 30, pe care nu le-a văzut. Apoi fereastra se mută cu o lună. Contează doar lunile de test, puse cap la cap. Candidații sunt regulile de bază (${P.RULES_VERSION}) și variantele A–G (Etapa 4), fiecare cu o singură regulă schimbată. Testul nu atinge istoricul simulării, nu schimbă regulile live și nu deblochează nimic.</p>`;
   const err = wfState.err ? `<p class="note down">${esc(wfState.err)}</p>` : '';
   if (!wfResult) return intro + err + btn;
   const R = wfResult, x = R.scen[R.main], p = x.perf, i = R.info;
@@ -884,7 +937,9 @@ function wfPanel() {
     ${perfPanel(p, 'walk-forward · ' + SLIP_NAME[R.main].toLowerCase())}
     <div class="card" style="padding:6px 10px"><table class="mini"><tr><th>Luna de test din</th><th>Antr. n</th><th>Antr. R</th><th>Test n</th><th>Test R</th><th>Test net</th></tr>${rows}</table>
       ${x.insufficientFolds ? `<small class="muted">* sub ${R.wf.MIN_TRAIN_TRADES} tranzacții pe antrenare: alegerea nu are încredere, rămâne regula de bază.</small>` : ''}</div>
-    <p class="note">Alte scenarii de slippage, pe aceleași luni de test: ${other}.<br>
+    <h3>Etapa 4 · variantele A–G față de bază</h3>
+    ${variantsPanel(R, x)}
+    <p class="note">Alte scenarii de slippage, pe aceleași luni de test (baza): ${other}.<br>
       Date: Binance, lumânări de 1h, ${d(i.first)} – ${d(i.last)}, monede ${i.coins.join(', ')}${i.missing.length ? ` (fără istoric: ${i.missing.join(', ')})` : ''}. Levier x${R.leverage}, marjă ${R.margin} USDT, sold ${R.balance} USDT, reguli ${esc(R.rules)}. Funding: ${i.fundingKnown} decontări cu rata istorică Binance Futures, ${i.fundingEst} presupuse. Setup-uri invalidate: ${i.invalid}. Rulat ${time(R.at)}.<br>
       <b>Limite:</b> ieșirile se verifică pe lumânări de 1h; când stopul și ținta sunt în aceeași lumânare, stopul e considerat primul (prudent). Prețurile sunt de la Binance spot, nu de la Pionex futures. Regulile v5 au fost alese înainte, pe date care se suprapun parțial cu acest istoric; doar lunile de după alegerea lor sunt cu adevărat nevăzute.</p>
     ${err}${btn}`;
@@ -929,7 +984,7 @@ function renderAuto() {
     ${T.real ? '' : '<p class="note">Experiment 15m: aceleași reguli, statistică separată. Arată dacă intervalul mai scurt merge, dar nu descuie banii reali.</p>'}
     <h3>Poziții deschise · ${T.label}</h3>${openHtml}
     <h3>Istoric</h3>${logHtml ? `<div class="card" style="padding:6px 10px"><table><tr><th></th><th></th><th>Ieșire</th><th>Marjă</th><th>Închis</th></tr>${logHtml}</table></div>` : '<p class="muted">Încă nimic închis.</p>'}
-    ${T.real ? `<h3>Test walk-forward · Etapa 3</h3>${wfPanel()}` : ''}
+    ${T.real ? `<h3>Test walk-forward · Etapele 3 și 4</h3>${wfPanel()}` : ''}
     <h3>Bani reali</h3>${real}
     <a class="btn gold" href="https://www.pionex.com/" target="_blank" rel="noopener">Deschide Pionex (depuneri și ordine)</a>`;
 }
@@ -1182,7 +1237,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '17';
+var APP_VERSION = '18';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
