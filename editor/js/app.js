@@ -1134,7 +1134,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v35 (tăieturile după ascultarea de pe telefon, care prinde fiecare reluare; cuvintele corectate după cloud).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v37 (ascultă din nou, telefon + cloud; reluările nescrise se găsesc în sunet și se taie; textul mare doar la cârlig).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1198,13 +1198,13 @@ async function runAuto(ids, extra = {}) {
       const talk = items.filter(it => it.analysis.ratio > 0.3 && it.analysis.audio);
       for (let i = 0; i < talk.length; i++) {
         const cached = project.analysis[talk[i].media.id];
-        if (cached && cached.v === 3 && cached.lang === o.lang && cached.quality === o.quality + (groqKey() ? '+cloud' : '') && cached.transcript) {
+        if (cached && cached.v === 4 && cached.lang === o.lang && cached.quality === o.quality + (groqKey() ? '+cloud' : '') && cached.transcript) {
           talk[i].analysis.transcript = cached.transcript.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })), text: applyFixes(c.text) }));
           continue;
         }
         try {
           const tr = await transcribe(talk[i].analysis.audio, o.lang, s => busy(talk.length > 1 ? `${s} (${i + 1}/${talk.length})` : s, null), o.quality);
-          project.analysis[talk[i].media.id] = { v: 3, lang: o.lang, quality: o.quality + (/cloud/.test(window.__asrMode || '') ? '+cloud' : ''), transcript: tr.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })) })) };
+          project.analysis[talk[i].media.id] = { v: 4, lang: o.lang, quality: o.quality + (groqKey() ? '+cloud' : ''), mode: window.__asrMode || '', transcript: tr.map(c => ({ ...c, w: c.w && c.w.map(x => ({ ...x })) })) };
           tr.forEach(c => { c.text = applyFixes(c.text); });
           talk[i].analysis.transcript = tr;
         } catch (e) {
@@ -1256,7 +1256,7 @@ async function runAuto(ids, extra = {}) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v35';
+const VERSION_TAG = 'v37';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }

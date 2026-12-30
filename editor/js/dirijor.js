@@ -112,12 +112,12 @@ export function planDirijor(words) {
   });
   r.beats.forEach((b, i) => { b.t1 = i + 1 < r.beats.length ? r.beats[i + 1].t0 : endT + 0.6; });
   // cadrul: cel preferat de lume, dar niciodată același de două ori la rând
-  const MODES = { hook1: ['C', 'Z'], hook2: ['Z', 'C'], question: ['Z', 'C', 'F'], cross: ['C', 'F', 'Z'], kinetic: ['C', 'Z', 'F'], objects: ['C', 'F', 'J'], timeline: ['F', 'C'], phone: ['J', 'C', 'F'], card: ['F', 'C'], hub: ['F', 'C'], scale: ['C', 'F'], money: ['C', 'F'], link: ['J', 'C', 'F'], org: ['F', 'C'], clock: ['C', 'F'], contract: ['F', 'C'] };
+  const MODES = { hook1: ['C', 'Z'], hook2: ['Z', 'C'], question: ['Z', 'C'], cross: ['C', 'Z'], kinetic: ['C', 'Z'], objects: ['C', 'F', 'J'], timeline: ['F', 'C'], phone: ['J', 'C', 'F'], card: ['F', 'C'], hub: ['F', 'C'], scale: ['C', 'F'], money: ['C', 'F'], link: ['J', 'C', 'F'], org: ['F', 'C'], clock: ['C', 'F'], contract: ['F', 'C'] };
   // bula (tu mic, lumea pe tot ecranul) cel mult de două ori; în rest tu întreg sau lumea pe tot ecranul
   let prevM = null, side = 0, kinK = 0, bubbles = 0;
   r.beats.forEach(b => {
     let opts = MODES[b.kind] || ['F'];
-    if (b.kind === 'kinetic') { opts = [['C', 'Z', 'F'], ['F', 'C', 'Z'], ['Z', 'F', 'C']][kinK++ % 3]; }
+    if (b.kind === 'kinetic') { opts = [['C', 'Z'], ['Z', 'C']][kinK++ % 2]; }
     // a doua parte a lumii AI: tu întreg, cu serviciile care vin pe lângă umeri
     if (b.kind === 'hub' && b.cont) opts = ['C', 'F'];
     if (bubbles >= 2) opts = opts.filter(m => m !== 'J');
@@ -427,9 +427,8 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
     const z = 1.06 + 0.035 * (lt / Math.max(1, dur));
     x.save(); x.translate(W / 2, 0); x.scale(z, z); x.translate(-W / 2, 0); d.drawFull(); x.restore();
     const g = x.createLinearGradient(0, 0, 0, H * 0.28); g.addColorStop(0, 'rgba(8,28,27,.28)'); g.addColorStop(1, 'rgba(8,28,27,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H * 0.28);
-    if (b.kind === 'cross') { const ws = b.words; bigWords(x, ws, t, W / 2, 0, W * 0.9, 88 * u, { lines: 2, all: true, top: H * 0.035 }); }
-    else if (/hook/.test(b.kind)) { bigWords(x, b.words, t, W / 2, 0, W * 0.9, 74 * u, { lines: 2, instant: true, all: true, top: H * 0.035 }); nocap = true; }
-    else bigWords(x, b.words, t, W / 2, 0, W * 0.9, 92 * u, { lines: 2, max: 3, top: H * 0.035 });
+    // textul mare sus doar la cârlig; în rest doar subtitrarea
+    if (/hook/.test(b.kind)) { bigWords(x, b.words, t, W / 2, 0, W * 0.9, 74 * u, { lines: 2, instant: true, all: true, top: H * 0.035 }); nocap = true; }
     const ICON = Object.fromEntries(SERV.map(s => [s[1], s[2]]));
     const ic = CT[b.kind] && !(b.kind === 'card' && b.servs.length > 1) ? CT[b.kind](b, dur).slice(0, 6) : b.kind === 'hub' ? b.servSeen.slice(0, 6).map((l, k) => ({ label: l, icon: ICON[l] || 'star', t: b.t0 + 0.2 + k * Math.min(0.45, (dur - 0.6) / 6) })) : (b.servs.length ? b.servs : b.icons).slice(0, 4);
     ic.forEach((o, k) => { const left = k % 2 === 0, cx = left ? W * 0.14 : W * 0.86, cy = H * (ic.length > 4 ? 0.30 + Math.floor(k / 2) * 0.115 : 0.36 + Math.floor(k / 2) * 0.135) + Math.sin(t * 2 + k) * 4 * u;
@@ -440,8 +439,8 @@ export function drawDirijor(ctx, W, H, t, presetId, d) {
     const z = 1.55 + 0.08 * (lt / Math.max(1, dur));
     x.save(); x.translate(W / 2, H * 0.40); x.scale(z, z); x.translate(-W / 2, -H * 0.33); d.drawFull(); x.restore();
     const g = x.createLinearGradient(0, H * 0.55, 0, H); g.addColorStop(0, 'rgba(8,28,27,0)'); g.addColorStop(1, 'rgba(8,28,27,.85)'); x.fillStyle = g; x.fillRect(0, H * 0.55, W, H * 0.45);
-    bigWords(x, b.words, t, W / 2, H * 0.68, W * 0.9, (/hook/.test(b.kind) ? 90 : 110) * u, { lines: /hook/.test(b.kind) ? 2 : 3, band: b.kind === 'question', all: /hook|question/.test(b.kind), instant: /hook/.test(b.kind) });
-    nocap = true;
+    if (/hook/.test(b.kind)) { bigWords(x, b.words, t, W / 2, H * 0.68, W * 0.9, 90 * u, { lines: 2, all: true, instant: true }); nocap = true; }
+    else capY = 0.665;
   }
   // tranziția între lumi: banda coral pe diagonală
   if (i > 0) slice(x, W, H, lt / 0.34 + 0.5);
