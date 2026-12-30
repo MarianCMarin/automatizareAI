@@ -251,6 +251,9 @@ function transitionFx(t, ci) {
       if (c.transition === 'flash') fx.white = k * 0.9;
       if (c.transition === 'zoom') fx.zoom = 1 + 0.3 * k * k;
     }
+    // „punch”: la lipitura a două bucăți din aceeași filmare, imaginea sare puțin mai aproape și se așază în 0,2 s,
+    // ca tăietura să pară voită, nu un salt
+    if (ci.i > 0 && c.transition === 'punch' && local < 0.22) { const k = 1 - local / 0.22; fx.zoom *= 1 + 0.07 * k * k; }
     const next = project.clips[ci.i + 1];
     const rem = ci.s + clipDur(c) - t;
     if (next && rem < D) {
@@ -565,7 +568,15 @@ function tick(ts) {
   syncMusic(cur);
   if (master) {
     const T = totalDur();
-    master.gain.value = project.fadeOut && T - cur < 0.8 ? Math.max(0, (T - cur) / 0.8) : 1;
+    let g = project.fadeOut && T - cur < 0.8 ? Math.max(0, (T - cur) / 0.8) : 1;
+    // la fiecare lipitură sunetul coboară și urcă în 0,04 s: fără „clic”, fără respirație tăiată la jumătate
+    const ci = clipAt(cur);
+    if (ci && project.clips.length > 1) {
+      const into = cur - ci.s, left = ci.s + clipDur(ci.c) - cur;
+      const d = Math.min(ci.i > 0 ? into : 9, ci.i + 1 < project.clips.length ? left : 9);
+      g *= 0.2 + 0.8 * clamp(d / 0.04, 0, 1);
+    }
+    try { master.gain.setTargetAtTime(g, actx.currentTime, 0.006); } catch (e) { master.gain.value = g; }
   }
   draw(cur);
   if (ts - lastUi > 120 || exporting) { lastUi = ts; updateTimeUI(!exporting); }
@@ -699,7 +710,7 @@ function renderTimeline() {
     const sel = selected && selected.id === c.id ? ' sel' : '';
     const bg = m && m.thumb ? `background-image:url('${m.thumb}')` : '';
     const lab = (c.speed && c.speed !== 1 ? c.speed + 'x ' : '') + (c.volume === 0 ? '🔇' : '');
-    const tr = i > 0 && c.transition && c.transition !== 'none' ? `<i class="tr">${{ fade: '◐', flash: '✦', zoom: '⤢' }[c.transition]}</i>` : '';
+    const tr = i > 0 && c.transition && c.transition !== 'none' ? `<i class="tr">${{ fade: '◐', flash: '✦', zoom: '⤢', punch: '⚡' }[c.transition]}</i>` : '';
     html += `<div class="blk${sel}" data-k="clip" data-id="${c.id}" style="left:${X(s)}px;width:${Math.max(4, d * pps - 2)}px;${bg}">${lab ? `<span>${lab}</span>` : ''}${tr}</div>`;
     s += d;
   });
@@ -873,7 +884,7 @@ function openTool(tool, refresh) {
       <div class="lbl">Încadrare</div>${chips('fit', [['fill', 'Umple ecranul'], ['blur', 'Întreg + fundal'], ['fit', 'Întreg + negru']], c.fit || 'fill')}
       <div class="lbl">Zoom</div><input type="range" min="1" max="2" step="0.01" value="${c.zoom || 1}" data-i="zoom">
       <div class="lbl">Mișcare de cameră</div>${chips('motion', [['none', 'Fix'], ['in', 'Apropiere lentă'], ['out', 'Depărtare lentă']], motion)}
-      <div class="lbl">Intrare în clip</div>${chips('trans', [['none', 'Tăietură'], ['fade', 'Prin negru'], ['flash', 'Flash'], ['zoom', 'Zoom']], c.transition || 'none')}
+      <div class="lbl">Intrare în clip</div>${chips('trans', [['none', 'Tăietură'], ['punch', 'Punch'], ['fade', 'Prin negru'], ['flash', 'Flash'], ['zoom', 'Zoom']], c.transition || 'none')}
       <div class="lbl">Format video</div>${chips('aspect', Object.keys(ASPECTS).map(k => [k, k]), project.aspect)}`);
     const C = () => selClip().c;
     A.split = () => {
@@ -1073,7 +1084,7 @@ function openTool(tool, refresh) {
       <label class="toggle">Margini întunecate (vignetă) <input type="checkbox" data-i="vig" ${project.vignette ? 'checked' : ''}></label>
       <label class="toggle">Apariție din negru la început <input type="checkbox" data-i="fin" ${project.fadeIn ? 'checked' : ''}></label>
       <label class="toggle">Dispariție în negru la final <input type="checkbox" data-i="fout" ${project.fadeOut ? 'checked' : ''}></label>
-      <div class="lbl">Tranziție între toate clipurile</div>${chips('allTr', [['none', 'Tăietură'], ['fade', 'Prin negru'], ['flash', 'Flash'], ['zoom', 'Zoom']], '')}`);
+      <div class="lbl">Tranziție între toate clipurile</div>${chips('allTr', [['none', 'Tăietură'], ['punch', 'Punch'], ['fade', 'Prin negru'], ['flash', 'Flash'], ['zoom', 'Zoom']], '')}`);
     A.look = v => edit(() => { project.look = v; });
     A.allTr = v => edit(() => project.clips.forEach((c, i) => { if (i) c.transition = v; }));
     A['in:bright'] = v => { project.bright = +v; };
@@ -1105,7 +1116,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v17 (nicio bucată nu se mai aude de două ori; subtitrări cu diacritice, „AI”, „research”, „și-a”, „același” scrise corect).</p>
+      <p class="hint">Versiunea aplicației: 30.12.2026 · v18 (lipiturile nu se mai aud: sunetul se înmoaie și imaginea face un mic punch; „Ai un… ai un” tăiat; „Fă-l și vezi ce”).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1226,7 +1237,7 @@ async function runAuto(ids, extra = {}) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v17';
+const VERSION_TAG = 'v18';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }
