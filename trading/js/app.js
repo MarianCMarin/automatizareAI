@@ -219,6 +219,10 @@ async function refresh() {
   save();
   events.forEach(notifyEvent);
   render();
+  const pe = [];
+  await paperRefresh(pe).catch(() => { paperBusy = false; });
+  pe.forEach(notifyEvent);
+  if (tab === 'auto' && autoTid === 'paper') render();
 }
 
 // ---------- notificări ----------
@@ -235,6 +239,8 @@ function notifyEvent(e) {
   const tf = e.tid ? ` · ${TRACKS[e.tid].label}` : '';
   if (e.type === 'opened') { const p = e.pos, part = p.entry + (p.side === 'LONG' ? 1 : -1) * P.PARTIAL_R * p.risk;
     notify(`${LABEL[p.side]} ${p.sym} x${p.leverage}${tf}`, `Pe hârtie: intrare ${fmt(p.entry)} · stop-loss ${fmt(p.stop)} · jumătate la ${fmt(part)}`); }
+  if (e.type === 'paperOpen') notify(`PE HÂRTIE · Donchian 4h: LONG ${e.x.sym}`, `Intrare ${fmt(e.x.entry)} · stop-loss ${fmt(e.x.entry * (1 - e.x.riskFrac))}. Doar test, nu recomandare.`);
+  if (e.type === 'paperClose') notify(`PE HÂRTIE · Donchian 4h: ieșire ${e.x.sym}`, `${e.x.reason} la ${fmt(e.x.exit)} · ${num(e.x.net / e.x.riskFrac)} R`);
   if (e.type === 'invalid') notify(`${LABEL.INVALID} ${e.sym}${tf}`, `Setup ${DIR[e.side]}, dar prețul de intrare era deja dincolo de stop. Nu intru.`);
   if (e.type === 'partial') notify(`ÎNCHIDE JUMĂTATE ${e.sym}`, `Prețul a atins ${fmt(e.price)}. Închide 50% și mută stop-loss-ul la intrare.`);
   if (e.type === 'stopmove') notify(`MUTĂ STOP-LOSS ${e.pos.sym}`, `Mută stop-loss-ul la ${fmt(e.pos.stop)} (urmărește prețul, profitul rămas e protejat).`);
@@ -1115,7 +1121,132 @@ function wfPanel() {
     ${err}${btn}`;
 }
 
+// ---------- pista pe hârtie: Donchian 4h, doar LONG (paper.js) ----------
+// Se recalculează de la data fixă de start, din lumânări Binance de 4h (aceeași sursă ca testul istoric).
+// Se salvează separat: când a văzut aplicația fiecare intrare/ieșire și la ce preț, ca să comparăm simularea cu piața.
+const PAPER_KEY = 'pilot-crypto-paper';
+let paper = (() => { try { const x = JSON.parse(localStorage.getItem(PAPER_KEY)); if (x && x.coins) return x; } catch (e) {} return { coins: {}, seen: {}, fund: {}, mismatch: [], at: 0 }; })();
+let paperBusy = false, paperErr = [];
+async function paperBars(sym, now) {
+  let err;
+  for (const url of WF_SOURCES) {
+    try {
+      const rows = [];
+      for (let t = Paper.FROM; t < now;) {
+        const page = (await fetchJsonRetry(url(sym, t).replace('interval=1h', 'interval=4h'), 2)).map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4] }));
+        rows.push(...page);
+        if (page.length < 1000) break;
+        t = page[page.length - 1].time + Paper.MS;
+      }
+      if (!rows.length || now - rows[rows.length - 1].time > Paper.MS + 10 * 60000) throw new Error('date incomplete');
+      return rows;
+    } catch (e) { err = e; }
+  }
+  throw err;
+}
+async function paperRefresh(events) {
+  const now = Date.now();
+  if (paperBusy || (now - paper.at < 10 * 60000 && Math.floor(now / Paper.MS) === Math.floor(paper.at / Paper.MS))) return;
+  paperBusy = true; const errs = [];
+  for (const sym of SYMBOLS) {
+    try {
+      const bars = await paperBars(sym, now), last = bars[bars.length - 1].close;
+      const F = paper.fund[sym] = paper.fund[sym] || {};
+      if (now > Paper.CFG.START) for (const [t, r] of await wfFunding(sym, Paper.CFG.START, now)) F[t] = r;
+      const rate = (x, t) => F[t] != null ? F[t] : null, res = {};
+      for (const { id, n, main } of Paper.RULES) {
+        const b = Paper.runRule(sym, bars, n, rate), st = Paper.runRule(sym, bars, n, rate, 'stresat');
+        res[id] = { trades: b.trades, open: b.open, stress: st.trades.map(t => ({ net: t.net, riskFrac: t.riskFrac })) };
+        const live = new Set();
+        for (const x of b.trades.concat(b.open || [])) {
+          const key = `${id}:${sym}:${x.openedAt}`, was = paper.seen[key]; live.add(key);
+          if (!was) {
+            paper.seen[key] = { at: now, px: last, entry: x.entryTrigger };
+            if (main && now - x.openedAt < Paper.MS) events.push({ type: 'paperOpen', x });
+          } else if (Math.abs(was.entry / x.entryTrigger - 1) > 1e-9 && !paper.mismatch.includes(key)) paper.mismatch.push(key);
+          const s = paper.seen[key];
+          if (x.closedAt != null && !s.outAt) { s.outAt = now; s.outPx = last; if (main && now - x.closedAt < 2 * Paper.MS) events.push({ type: 'paperClose', x }); }
+        }
+        // o intrare văzută live care dispare la recalculare = semnalul live nu corespunde regulii
+        Object.keys(paper.seen).forEach(k => { if (k.startsWith(`${id}:${sym}:`) && !live.has(k) && !paper.mismatch.includes(k)) paper.mismatch.push(k); });
+      }
+      paper.coins[sym] = { rules: res, price: last, at: now };
+    } catch (e) { errs.push(sym); }
+  }
+  paperErr = errs;
+  // cu monede lipsă reîncearcă peste ~2 minute
+  paper.at = errs.length ? now - 8 * 60000 : now;
+  try { localStorage.setItem(PAPER_KEY, JSON.stringify(paper)); } catch (e) {}
+  paperBusy = false;
+}
+function paperData(id) {
+  const C = SYMBOLS.filter(x => paper.coins[x]).map(x => paper.coins[x].rules[id]);
+  const trades = C.flatMap(c => c.trades), open = C.map(c => c.open).filter(Boolean), stress = C.flatMap(c => c.stress);
+  const acc = Paper.account(trades, open, SYMBOLS);
+  return { trades, open, acc, ev: Paper.evaluate(trades, stress, acc, Date.now()) };
+}
+function paperTrack() {
+  const C = Paper.CFG, now = Date.now(), D = Object.fromEntries(Paper.RULES.map(r => [r.id, paperData(r.id)])), m = D.D100, e = m.ev, a = m.acc;
+  const upnl = o => { const p = paper.coins[o.sym].price; return p / o.entry - 1; };
+  const STATE = {
+    curs: ['În desfășurare: încă nu se judecă', `Ziua ${Math.floor(e.days)} din minimum ${C.MIN_DAYS} · ${e.n} din minimum ${C.MIN_TRADES} de tranzacții închise. Până atunci, orice cifră de mai jos poate fi noroc sau ghinion.`],
+    insuficient: ['Prea puține tranzacții', `Au trecut ${C.REVIEW_DAYS} de zile, dar sunt doar ${e.n} tranzacții închise din ${C.MIN_TRADES}. Nu se poate trage o concluzie.`],
+    promitator: ['Promițător pe hârtie', 'Toate condițiile fixate la start sunt îndeplinite. Asta nu garantează profit; decizia despre bani reali e a ta.'],
+    neconfirmat: ['Neconfirmat', 'Sunt destule date, dar nu toate condițiile fixate la start sunt îndeplinite.'],
+    oprit: ['Oprit: contul a scăzut cu 10% de la vârf', 'Contul virtual nu mai intră în tranzacții. Se analizează ce s-a întâmplat; nu repornește singur.'],
+  }[e.state];
+  const wait = now < C.START, loaded = SYMBOLS.filter(x => paper.coins[x]).length;
+  const cmp = Paper.RULES.map(r => { const d = D[r.id], v = d.ev; return `<tr><td><b>${r.id}</b>${r.main ? ' principal' : ''}</td><td>${v.n}</td><td class="${cls(v.expR)}">${num(v.expR)}</td><td>${d.open.length}</td><td class="${cls(d.acc.eq - C.BALANCE)}">${d.acc.eq.toFixed(2)}</td><td>−${(d.acc.maxDD * 100).toFixed(1)}%</td></tr>`; }).join('');
+  const openHtml = m.open.map(o => { const inAcc = a.open.find(x => x.sym === o.sym), u = upnl(o);
+    return `<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="coin" style="background:${COLORS[o.sym]}22;color:${COLORS[o.sym]}">${o.sym[0]}</div><div style="flex:1"><b>${o.sym}</b> <span class="lean long">LONG</span></div><b class="${cls(u)}">${num(u / o.riskFrac)} R</b></div>
+      <div class="grid3" style="margin-top:10px"><div><small>Intrare</small><b>${fmt(o.entry)}</b></div><div><small>Preț</small><b>${fmt(paper.coins[o.sym].price)}</b></div><div><small>Stop</small><b>${fmt(o.stop)}</b></div></div>
+      <small class="muted">${time(o.openedAt)} · ${inAcc ? `în cont: poziție de ${inAcc.notional.toFixed(2)} USDT, risc ${inAcc.risk.toFixed(2)} USDT` : 'doar urmărită: contul nu avea loc sau era oprit'}. Fără costurile de ieșire.</small></div>`; }).join('');
+  const log = m.trades.slice().sort((x, y) => y.closedAt - x.closedAt).slice(0, 50).map(t => { const s = paper.seen[`D100:${t.sym}:${t.openedAt}`], inAcc = a.taken.find(x => x.sym === t.sym && x.openedAt === t.openedAt);
+    return `<tr><td>${t.sym}</td><td>${esc(t.reason)}</td><td class="${cls(t.net)}">${num(t.net / t.riskFrac)} R</td><td>${inAcc ? usd(inAcc.pnl) : 'nu în cont'}</td><td>${time(t.closedAt)}</td></tr>
+      <tr class="det"><td colspan="5">intrare ${time(t.openedAt)}: ${fmt(t.entryTrigger)} → ${fmt(t.entry)} · ieșire ${fmt(t.exitTrigger)} → ${fmt(t.exit)} · comision ${pct(-t.fees)} · slippage ${pct(-t.slip)} · funding ${pct(t.funding)}${t.fundingEst ? ` (${t.fundingEst} estimate)` : ''}${s && s.at - t.openedAt < 15 * 60000 ? ` · preț văzut live la intrare ${fmt(s.px)}` : ' · intrare recuperată din istoric'}</td></tr>`; }).join('');
+  // comparația cu piața: doar intrările văzute în primele 15 minute
+  const on = m.trades.concat(m.open).map(x => ({ x, s: paper.seen[`D100:${x.sym}:${x.openedAt}`] })).filter(o => o.s && o.s.at - o.x.openedAt < 15 * 60000);
+  const drift = on.length ? on.reduce((q, o) => q + (o.s.px / o.x.entry - 1), 0) / on.length : null;
+  const bad = paper.mismatch.filter(k => k.startsWith('D100:')).length;
+  return `
+    <div class="verdict ${e.state === 'promitator' ? 'ok' : e.state === 'oprit' ? 'warn' : ''}"><b>${wait ? 'Pornește ' + time(C.START) : STATE[0]}</b><small>${wait ? 'Startul e fixat dinainte, ca pista să fie verificată doar pe prețuri care încă nu există.' : STATE[1]}</small></div>
+    ${loaded < SYMBOLS.length || paperErr.length ? `<p class="note">${loaded < SYMBOLS.length ? `Date încărcate pentru ${loaded} din ${SYMBOLS.length} monede.` : ''} ${paperErr.length ? `Nu am putut actualiza: ${paperErr.join(', ')}. Reîncerc singur.` : 'Se încarcă…'}</p>` : ''}
+    <div class="card"><div style="display:flex;justify-content:space-between"><small class="muted">Cont virtual · D100</small><small class="muted">pe ${a.taken.length} tranzacții închise</small></div>
+      <div style="font-size:24px;margin:6px 0"><small>${C.BALANCE.toFixed(2)} → </small><b class="${cls(a.eq - C.BALANCE)}">${a.eq.toFixed(2)} USDT</b></div>
+      <table class="mini"><tr><td>Scădere de la vârf (oprire la −10%)</td><td>−${(a.maxDD * 100).toFixed(1)}%</td></tr>
+      <tr><td>Semnale sărite: fără loc / cont oprit</td><td>${a.skipped.locuri} / ${a.skipped.oprit}</td></tr>
+      <tr><td>Mărimea medie a poziției</td><td>${a.avgNotional ? a.avgNotional.toFixed(2) + ' USDT' : '–'}</td></tr>
+      <tr><td>Poziții sub ${C.MIN_ORDER} USDT (minim presupus pe exchange)</td><td>${a.belowMin}</td></tr></table>
+      <small class="muted">Doar rezultatul închis; pozițiile deschise nu sunt incluse. O poziție sub minimul exchange-ului nu s-ar putea face cu bani reali: pe hârtie o păstrez, ca să avem ce măsura, dar o număr separat.</small></div>
+    <h3>Regula, pe toate semnalele</h3>
+    <div class="card" style="padding:6px 10px"><table class="mini"><tr><th>Regulă</th><th>n</th><th>R medie</th><th>Deschise</th><th>Cont</th><th>Scădere</th></tr>${cmp}</table>
+      <small class="muted">D55 și D20 sunt doar comparatoare, cu conturi virtuale separate. Candidatul principal rămâne D100, orice ar arăta ele.</small></div>
+    <div class="card" style="padding:6px 10px"><table class="mini">
+      <tr><td>Monte Carlo 90% (R)</td><td>${e.ci ? `${num(e.ci.lo)} … ${num(e.ci.hi)}` : 'de la 20 de tranzacții'}</td></tr>
+      <tr><td>Medie cu slippage stresat</td><td>${num(e.stressR)} R</td></tr>
+      <tr><td>Medie fără cele mai bune 2</td><td>${num(e.exTop2)} R</td></tr>
+      <tr><td>Profit factor (în R) / serie de pierderi</td><td>${num(e.pf)} / ${e.lossStreak}</td></tr>
+      <tr><td>BTC și ETH / celelalte 7 monede</td><td>${num(e.major)} R / ${num(e.minor)} R</td></tr>
+      <tr><td>Intrări văzute la timp / preț live față de cel simulat</td><td>${on.length} din ${m.trades.length + m.open.length} / ${drift == null ? '–' : pct(drift)}</td></tr>
+      <tr><td>Semnale live care nu corespund regulii</td><td class="${bad ? 'down' : ''}">${bad}</td></tr></table></div>
+    <h3>Poziții deschise · D100</h3>${openHtml || '<p class="muted">Nicio poziție deschisă.</p>'}
+    <h3>Istoric · D100</h3>${log ? `<div class="card" style="padding:6px 10px"><table>${log}</table></div>` : '<p class="muted">Încă nimic închis.</p>'}
+    <button class="btn ghost" data-act="paperexport">Exportă pista (CSV)</button>
+    <div class="note"><b>Reguli fixate la start.</b> LONG când o lumânare de 4h închide peste maximul ultimelor 100. Stop la 2×ATR20, ieșire când închide sub minimul ultimelor 20. Risc ${C.RISK * 100}% din cont pe tranzacție, maximum ${C.MAX_POS} poziții și ${C.MAX_RISK * 100}% risc în total, levier total cel mult x${C.MAX_LEV}. „Promițător” cere, toate deodată: minimum ${C.MIN_DAYS} de zile și ${C.MIN_TRADES} de tranzacții, medie pe plus, Monte Carlo tot peste zero, pe plus cu slippage stresat și fără cele mai bune 2 tranzacții.<br><b>Răbdare:</b> în testul istoric D100 LONG a făcut cam 8 tranzacții pe lună, deci 100 pot dura în jur de un an. Pragul nu se coboară.<br>Prețuri Binance spot, nu Pionex futures. Schimbările din Profil și „Șterge simularea” nu ating pista.</div>`;
+}
+function paperCsv() {
+  const head = 'regula,simbol,semnal_lumanare_inchisa,intrare_la,intrare_trigger,intrare_executie,stop_initial,iesire_la,iesire_trigger,iesire_executie,motiv,comision_pct,slippage_pct,funding_pct,net_pct,rezultat_R,vazut_la,pret_live_intrare,iesire_vazuta_la,pret_live_iesire';
+  const iso = t => t ? new Date(t).toISOString() : '', p = x => x == null ? '' : (x * 100).toFixed(4);
+  const lines = Paper.RULES.flatMap(r => { const d = paperData(r.id); return d.trades.concat(d.open).sort((x, y) => x.openedAt - y.openedAt).map(t => { const s = paper.seen[`${r.id}:${t.sym}:${t.openedAt}`] || {};
+    return [r.id, t.sym, iso(t.openedAt), iso(t.openedAt), t.entryTrigger, t.entry, t.entry * (1 - t.riskFrac), iso(t.closedAt), t.exitTrigger ?? '', t.exit ?? '', t.reason || 'deschisă', p(t.fees), p(t.slip), p(t.funding), p(t.net), t.net == null ? '' : (t.net / t.riskFrac).toFixed(3), iso(s.at), s.at - t.openedAt < 15 * 60000 ? s.px : '', iso(s.outAt), s.outAt - t.closedAt < 15 * 60000 ? s.outPx : ''].join(','); }); });
+  const el = document.createElement('a');
+  el.href = URL.createObjectURL(new Blob([[head, ...lines].join('\n')], { type: 'text/csv' }));
+  el.download = 'pista-donchian-4h.csv'; el.click();
+}
+
 function renderAuto() {
+  const seg = `<div class="seg">${TRACK_IDS.map(t => `<button data-autotid="${t}" class="${t === autoTid ? 'on' : ''}">${TRACKS[t].name}</button>`).join('')}<button data-autotid="paper" class="${autoTid === 'paper' ? 'on' : ''}">Donchian 4h · hârtie</button></div>`;
+  if (autoTid === 'paper') { $('#auto').innerHTML = seg + paperTrack(); return; }
   const T = TRACKS[autoTid], st = stats(autoTid), s = S.settings;
   const open = Object.values(S.tracks[autoTid].positions);
   const openHtml = open.length ? open.map(pos => {
@@ -1146,7 +1277,7 @@ function renderAuto() {
       <label class="f">Levier pentru pozițiile noi</label>
       <div class="seg" style="margin:0">${[2, 5].map(L => `<button data-lev="${L}" class="${s.leverage === L ? 'on' : ''}">x${L}</button>`).join('')}</div>
     </div>
-    <div class="seg">${TRACK_IDS.map(t => `<button data-autotid="${t}" class="${t === autoTid ? 'on' : ''}">${TRACKS[t].name}</button>`).join('')}</div>
+    ${seg}
     ${perfPanel(st, T.label)}
     ${st.n ? `<p class="note">Brut ${usd(st.gross)}, apoi comisioane, slippage și funding. Scenariu: ${esc(SLIP_TXT[Pilot.costs(s).slipName])} Sold inițial ${balance()} USDT, marjă ${s.margin} USDT pe tranzacție (se schimbă din Profil).</p>` : ''}
     ${st.old ? `<p class="note">${st.old} tranzacții mai vechi au fost simulate fără slippage și funding: rămân în istoric, dar nu intră în statistică.</p>` : ''}
@@ -1376,6 +1507,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copiat ✓'; } catch (_) {} }
   if (b.dataset.act === 'refresh') { b.textContent = 'Se actualizează…'; refresh(); }
   if (b.dataset.act === 'export') exportCsv();
+  if (b.dataset.act === 'paperexport') paperCsv();
   if (b.dataset.act === 'wf') runWalkForward();
   if (b.dataset.act === 'wfold') runOldPeriod();
   if (b.dataset.act === 'draw') { drawMode = !drawMode; toolbar(); }
@@ -1408,7 +1540,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '22';
+var APP_VERSION = '23';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

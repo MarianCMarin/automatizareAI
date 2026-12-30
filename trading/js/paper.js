@@ -1,0 +1,91 @@
+// Crypto AI — pista pe hârtie „Donchian 4h · doar LONG” (de la 31.12.2026, 00:00 UTC).
+// Regulile și limitele de mai jos au fost fixate ÎNAINTE de start și nu se schimbă după rezultate.
+// Fără ordine pe exchange: doar simulare pe prețuri publice. Nu deblochează nimic.
+//
+// Două niveluri, ținute separat:
+//  1. Regula: toate semnalele, o poziție pe monedă, fără limită de cont. Pe ele se judecă strategia.
+//  2. Contul: 30 USDT virtuali, cu limitele de risc. Arată ce ar fi suportat un cont real.
+// Totul se recalculează din lumânări de la START, deci dacă telefonul stă închis nu se pierde nimic.
+(function (root) {
+  'use strict';
+  const node = typeof require !== 'undefined' && typeof module !== 'undefined';
+  const Pilot = root.Pilot || (node ? require('./pilot.js') : null);
+  const Strategies = root.Strategies || (node ? require('./strategies.js') : null);
+  const Stats = root.Stats || (node ? require('./stats.js') : null);
+  const HOUR = 3600000, MS = 4 * HOUR, DAY = 24 * HOUR;
+
+  const CFG = Object.freeze({
+    START: Date.UTC(2026, 11, 31), WARM_BARS: 400,
+    BALANCE: 30, RISK: 0.005, MAX_RISK: 0.01, MAX_POS: 2, MAX_LEV: 2, STOP_DD: 0.10,
+    MIN_DAYS: 90, MIN_TRADES: 100, REVIEW_DAYS: 180,
+    MIN_ORDER: 5, // USDT, presupus (minimul real diferă pe monedă și trebuie verificat în Pionex)
+    COSTS: { feeRate: 0.0005, feeMaker: 0.0002, funding8h: 0.0001 },
+  });
+  // Candidatul principal e ales dinainte: D100. Celelalte două sunt doar comparatoare, cu conturi separate.
+  const RULES = [{ id: 'D100', n: 100, main: true }, { id: 'D55', n: 55 }, { id: 'D20', n: 20 }];
+  const FROM = CFG.START - CFG.WARM_BARS * MS;
+
+  // Nivelul 1. `bars` începe la FROM și poate conține la final lumânarea în curs.
+  function runRule(sym, bars, n, funding, slip = 'baza', start = CFG.START) {
+    const sig = Strategies.donchianSignals(bars, MS, n)
+      .map((s, i) => s && s.side === 'LONG' && bars[i].time + MS >= start ? s : null);
+    const r = Strategies.simulate(sym, bars, MS, sig, { costs: Pilot.costs({ ...CFG.COSTS, slip }), leverage: 1, margin: 1, id: 'D' + n, iv: '4h', funding });
+    return { trades: r.trades, open: r.open || null };
+  }
+
+  // Nivelul 2. Mărimea vine din distanța până la stop; levierul e doar o limită, nu o metodă de a stabili riscul.
+  // La semnale simultane se respectă ordinea fixă a monedelor. Un stop atins în timpul lumânării eliberează locul
+  // abia la sfârșitul ei (nu știm ora exactă), ca să nu folosim informație din viitor.
+  function account(trades, open, order) {
+    const items = trades.map(t => ({ ...t, endAt: t.reason === 'stop' ? t.closedAt + MS : t.closedAt }))
+      .concat(open.map(o => ({ ...o, endAt: null })));
+    const ev = [];
+    items.forEach(x => { ev.push({ t: x.openedAt, k: 1, x }); if (x.endAt != null) ev.push({ t: x.endAt, k: 0, x }); });
+    ev.sort((a, b) => a.t - b.t || a.k - b.k || order.indexOf(a.x.sym) - order.indexOf(b.x.sym));
+    let eq = CFG.BALANCE, peak = eq, maxDD = 0, haltedAt = null;
+    const held = new Map(), taken = [], skipped = { locuri: 0, oprit: 0 };
+    for (const { t, k, x } of ev) {
+      if (k === 1) {
+        if (haltedAt != null) { skipped.oprit++; continue; }
+        const used = [...held.values()].reduce((a, h) => ({ risk: a.risk + h.risk, notional: a.notional + h.notional }), { risk: 0, notional: 0 });
+        const risk = Math.min(CFG.RISK * eq, CFG.MAX_RISK * eq - used.risk);
+        const notional = Math.min(risk / x.riskFrac, CFG.MAX_LEV * eq - used.notional);
+        if (held.size >= CFG.MAX_POS || !(notional > 0)) { skipped.locuri++; continue; }
+        held.set(x, { risk: notional * x.riskFrac, notional });
+      } else if (held.has(x)) {
+        const h = held.get(x); held.delete(x);
+        const pnl = h.notional * x.net;
+        eq += pnl; peak = Math.max(peak, eq);
+        const dd = 1 - eq / peak; maxDD = Math.max(maxDD, dd);
+        taken.push({ ...x, ...h, pnl });
+        if (dd >= CFG.STOP_DD - 1e-12 && haltedAt == null) haltedAt = t;
+      }
+    }
+    const openTaken = [...held.entries()].map(([x, h]) => ({ ...x, ...h }));
+    const all = taken.concat(openTaken);
+    return { eq, peak, maxDD, haltedAt, taken, open: openTaken, skipped, belowMin: all.filter(x => x.notional < CFG.MIN_ORDER).length,
+      avgNotional: all.length ? all.reduce((a, x) => a + x.notional, 0) / all.length : null };
+  }
+
+  const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const rOf = t => t.net / t.riskFrac;
+  function seeded(s) { return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+  // Judecata, pe toate semnalele închise (nivelul 1). Toate condițiile trebuie îndeplinite; pragurile sunt fixe.
+  function evaluate(trades, stress, acc, now) {
+    const rows = trades.slice().sort((a, b) => a.closedAt - b.closedAt), R = rows.map(rOf);
+    const top = R.slice().sort((a, b) => b - a).slice(2), win = R.filter(x => x > 0), loss = R.filter(x => x < 0);
+    const lossSum = -loss.reduce((a, x) => a + x, 0), winSum = win.reduce((a, x) => a + x, 0);
+    const days = Math.max(0, (now - CFG.START) / DAY), ci = Stats.blockBootstrapCI(R, 2000, 0.9, seeded(12345));
+    const e = { n: R.length, days, expR: mean(R), stressR: mean(stress.map(rOf)), exTop2: mean(top), pf: lossSum ? winSum / lossSum : null, ci,
+      lossStreak: Stats.longestLossStreak(rows),
+      major: mean(rows.filter(t => t.sym === 'BTC' || t.sym === 'ETH').map(rOf)), nMajor: rows.filter(t => t.sym === 'BTC' || t.sym === 'ETH').length,
+      minor: mean(rows.filter(t => t.sym !== 'BTC' && t.sym !== 'ETH').map(rOf)) };
+    e.enough = days >= CFG.MIN_DAYS && e.n >= CFG.MIN_TRADES;
+    e.good = e.enough && e.expR > 0 && e.stressR > 0 && e.exTop2 > 0 && !!ci && ci.lo > 0;
+    e.state = acc.haltedAt != null ? 'oprit' : !e.enough ? (days >= CFG.REVIEW_DAYS ? 'insuficient' : 'curs') : e.good ? 'promitator' : 'neconfirmat';
+    return e;
+  }
+
+  const api = { CFG, RULES, MS, FROM, runRule, account, evaluate };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Paper = api;
+})(typeof self !== 'undefined' ? self : this);

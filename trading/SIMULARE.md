@@ -250,3 +250,18 @@ La test, o tranzacție aparține lunii în care s-a **deschis**, chiar dacă se 
 ## Verificarea pe anii vechi (v22)
 
 Butonul „Verifică pe anii vechi” rulează aceleași strategii noi, cu aceleași reguli și același criteriu fix, pe perioada 1.01.2020 – începutul istoricului folosit de testul principal (acum −36 de luni). Perioada nu se suprapune cu testul principal și n-a fost folosită de niciun test înainte. Monedele care nu existau încă pe Binance intră de când există. Rezultatul apare separat, alături de un tabel cu ambele perioade una lângă alta. Nimic nu se ajustează după acest rezultat: e doar confirmarea sau infirmarea a ce s-a văzut pe ultimii 3 ani.
+
+# Pista pe hârtie: Donchian 4h, doar LONG (v23)
+
+Codul e în `js/paper.js`. Startul e fix: 31.12.2026, 00:00 UTC. Regulile de mai jos sunt fixate dinainte și nu se schimbă după rezultate.
+
+- **Regula:** aceeași ca la strategiile noi, doar LONG: close pe 4h peste maximul celor 100 de lumânări dinainte (55 și 20 la comparatoare), intrare la deschiderea următoare, stop 2×ATR20, ieșire pe canalul de 20.
+- **Două niveluri:**
+  - *regula*, pe toate semnalele, o poziție pe monedă: pe ea se judecă strategia;
+  - *contul* virtual de 30 USDT, cu limitele de risc. Fiecare regulă are contul ei.
+- **Mărimea poziției:** notional = risc / distanța până la stop. Risc 0,5% din sold pe tranzacție, cel mult 1% în total, cel mult 2 poziții, levier total cel mult x2. La semnale simultane, ordinea monedelor e fixă.
+- **Oprire:** la −10% față de vârf (din rezultatul închis), contul nu mai intră în tranzacții noi. Pozițiile deschise se termină după regulă, iar semnalele se notează mai departe.
+- **Minimul ordinului:** 5 USDT e o valoare presupusă. Pozițiile mai mici rămân pe hârtie, dar sunt numărate separat.
+- **Recalculare:** pista se reface din lumânări Binance de la START, deci nu pierde nimic cât telefonul e închis. Separat se salvează când a fost văzută fiecare intrare și la ce preț. Dacă un semnal văzut live nu mai apare la recalculare, e numărat ca nepotrivire.
+- **„Promițător”** cere, toate deodată: minimum 90 de zile și 100 de tranzacții închise, medie pe plus, Monte Carlo 90% tot peste zero, pe plus cu slippage stresat și fără cele mai bune 2 tranzacții. La 180 de zile cu mai puțin de 100 de tranzacții, verdictul e „prea puține tranzacții”.
+- **Limite:** prețuri Binance spot, nu Pionex futures; un stop atins în timpul unei lumânări e socotit la prețul lui plus slippage dublu.

@@ -1,6 +1,6 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v22**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v23**.
 
 ## Ce face aplicația
 - **Ce dă:** semnale de intrare și de ieșire, Long și Short, pentru futures cu levier x2 sau x5 pe Pionex. Ordinele le pune Marian manual.
@@ -86,7 +86,7 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - istoric de **36 de luni**;
    - criteriul fix: medie peste bază, Monte Carlo tot peste zero, minimum 100 de tranzacții, pe plus și la slippage stresat.
 
-   Rezultatul pe date reale: încă nerulat.
+   Rezultatul real (30.12.2026, 32 de luni de test): baza −0,12 R pe 1577 de tranzacții, Monte Carlo −0,17…−0,07; contul simulat 30 → 0,99 USDT. Nicio variantă nu trece (G +0,03 R, H +0,04 R).
 
    **v21: strategiile propuse de ChatGPT** (pe 30.12.2026, la cererea lui Marian), în `js/strategies.js`:
    - Donchian 20/55/100, pe 4h și pe 1 zi;
@@ -101,7 +101,15 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - Monte Carlo atinge zero;
    - squeeze și funding pierd pe 4h.
 
-   **v22:** butonul „Verifică pe anii vechi” rulează aceleași strategii pe 2020 – începutul testului principal, perioadă nefolosită până acum. Rezultatul real: încă nerulat.
+   **v22:** butonul „Verifică pe anii vechi” rulează aceleași strategii pe 2020 – începutul testului principal, perioadă nefolosită până acum. Rezultatul real (30.12.2026):
+   - pe 4h trec Donchian 20 (+0,46 R), 55 (+0,45 R), 100 (+0,64 R) și squeeze (+0,12 R, dar pe minus în ultimii 3 ani); pe 1 zi nu trece nimic;
+   - la Donchian 4h, profitul vine din LONG în ambele perioade (D100: +1,33 R și +0,66 R); SHORT e în jur de zero sau pe minus.
+
+   **v23: pista pe hârtie „Donchian 4h · doar LONG”** (`js/paper.js`), cu limitele propuse de ChatGPT:
+   - start fix: 31.12.2026, 00:00 UTC. Regulile și pragurile nu se mai schimbă după start;
+   - D100 e candidatul principal; D55 și D20 sunt comparatoare, cu conturi separate;
+   - „doar LONG” și D100 au fost alese după rezultate, deci sunt o ipoteză pe care o verifică doar pista;
+   - se judecă la minimum 90 de zile și 100 de tranzacții închise. La ~8 pe lună, asta poate dura în jur de un an; pragul nu se coboară.
 5. **Etichete și Rapid.** ✅ Făcută în v18:
    - SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE în Azi, Semnale și notificări;
    - setup-ul nu mai e formulat ca recomandare;
@@ -119,9 +127,10 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
   - `js/stats.js`: contul simulat;
   - `js/walkforward.js`: testul walk-forward;
   - `js/strategies.js`: strategiile noi testate (Donchian, squeeze, funding extrem);
+  - `js/paper.js`: pista pe hârtie Donchian 4h;
   - `js/app.js`: interfața;
   - `SIMULARE.md`: formulele.
-- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js` `node trading/tests/walkforward.test.js` și `node trading/tests/strategies.test.js`.
+- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js`, `node trading/tests/walkforward.test.js`, `node trading/tests/strategies.test.js` și `node trading/tests/paper.test.js`.
 - **Versiune nouă:** se schimbă numărul în patru locuri:
   - `version.txt`;
   - `?v=N` în `index.html`;
