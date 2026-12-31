@@ -5,15 +5,19 @@
     python regizor_cloud.py programeaza ID           pune videoul în coadă, cu textele din dosarul lui
     python regizor_cloud.py programeaza ID --proba   arată ce ar face, fără să scrie nimic
     python regizor_cloud.py sincronizeaza            aduce din coadă ce s-a publicat sau a dat eroare
+    python regizor_cloud.py arhiveaza                mută în Google Drive ce s-a publicat (după confirmare, cloudul le șterge)
+    python regizor_cloud.py conecteaza-drive         o singură dată: Marian alege contul Google Dirijor în browser
     python regizor_cloud.py elibereaza ID            dă înapoi un video preluat
 
 Reguli: doar videourile aprobate de pe telefon pot fi preluate (cloudul refuză altceva). STOP oprește tot.
 Fiecare programare trece prin registrul de aprobări și prin verificarea de text a brandului.
-Cheile vin din managerul de secrete (operare/secrete.py): REGIZOR_AGENT_KEY, SOCIAL_SHEET_ID, google_token_sheets.
+Cheile vin din managerul de secrete (operare/secrete.py): REGIZOR_AGENT_KEY, SOCIAL_SHEET_ID,
+google_token_sheets, REGIZOR_DRIVE_CONT (adresa contului Google Dirijor), google_token_drive_regizor.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -104,6 +108,15 @@ def pregateste(sursa: Path, final: Path) -> float:
     return float(info["format"]["duration"])
 
 
+def descarca(url: str, fisier: Path, marime: int) -> None:
+    req = urllib.request.Request(url, headers={"User-Agent": "regizor-agent"})
+    with urllib.request.urlopen(req, timeout=300) as r, open(fisier, "wb") as f:
+        while b := r.read(1 << 20):
+            f.write(b)
+    if fisier.stat().st_size != marime:
+        raise Eroare("descărcare incompletă")
+
+
 def ia() -> list[str]:
     luate = []
     for v in aprobate():
@@ -117,12 +130,7 @@ def ia() -> list[str]:
             dosar = LUCRU / vid
             dosar.mkdir(parents=True, exist_ok=True)
             sursa, final = dosar / ("sursa." + v["ext"]), dosar / "video.mp4"
-            req = urllib.request.Request(v["url"], headers={"User-Agent": "regizor-agent"})
-            with urllib.request.urlopen(req, timeout=300) as r, open(sursa, "wb") as f:
-                while b := r.read(1 << 20):
-                    f.write(b)
-            if sursa.stat().st_size != v["files"]["src"]:
-                raise Eroare("descărcare incompletă")
+            descarca(v["url"], sursa, v["files"]["src"])
             v["dur"] = round(pregateste(sursa, final), 1)
             v["final_url"] = urca_final(vid, final)["final_url"]
             (dosar / "fisa.json").write_text(json.dumps(v, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -263,12 +271,80 @@ def sincronizeaza() -> None:
         print(f"{v['id']}: " + ", ".join(f"{p['platforma']} {p['stare']}" for p in pr))
 
 
+# --------------------------------------------------------- arhiva în Drive ---
+def drive(interactiv: bool = False):
+    """Drive-ul contului Dirijor, cu token propriu, care vede doar fișierele puse de Regizor.
+    Contul așteptat e în managerul de secrete (REGIZOR_DRIVE_CONT); pe alt cont nu se urcă nimic."""
+    _g, secrete = _operare()
+    from googleapiclient.discovery import build
+    asteptat = secrete.ia("REGIZOR_DRIVE_CONT").strip().lower()
+    creds = secrete.credentiale_google("google_token_drive_regizor", ["https://www.googleapis.com/auth/drive.file"], interactiv=interactiv)
+    svc = build("drive", "v3", credentials=creds, cache_discovery=False)
+    cont = svc.about().get(fields="user(emailAddress)").execute()["user"]["emailAddress"].lower()
+    if cont != asteptat:
+        secrete.sterge("google_token_drive_regizor")
+        raise Eroare("conectat la alt cont Google decât cel Dirijor; rulează din nou conecteaza-drive și alege contul corect")
+    return svc.files()
+
+
+def dosar_drive(d) -> str:
+    nume = reguli()["dosar_drive"]
+    q = f"name='{nume}' and mimeType='application/vnd.google-apps.folder' and trashed=false and 'me' in owners"
+    gasit = d.list(q=q, fields="files(id)").execute()["files"]
+    return gasit[0]["id"] if gasit else d.create(body={"name": nume, "mimeType": "application/vnd.google-apps.folder"}, fields="id").execute()["id"]
+
+
+def nume_arhiva(v: dict) -> str:
+    titlu = "".join(c for c in (v.get("title") or v["name"]) if c not in '\\/:*?"<>|').strip(" .…")[:80]
+    return f"{v['created'][:10]} {titlu}.mp4"
+
+
+def urca_drive(d, dosar: str, v: dict, fisier: Path) -> str:
+    """Urcă o singură dată fiecare video și întoarce linkul doar dacă fișierul din Drive e identic cu cel local."""
+    from googleapiclient.http import MediaFileUpload
+    campuri = "id,webViewLink,md5Checksum,size"
+    md5 = hashlib.md5(fisier.read_bytes()).hexdigest()
+    q = f"appProperties has {{ key='regizor' and value='{v['id']}' }} and trashed=false"
+    for g in d.list(q=q, fields=f"files({campuri})").execute()["files"]:
+        if g.get("md5Checksum") == md5:
+            return g["webViewLink"].split("?")[0]  # urcat deja la o rulare întreruptă
+    cerere = d.create(body={"name": nume_arhiva(v), "parents": [dosar], "description": v.get("text", "")[:2000], "appProperties": {"regizor": v["id"]}},
+                      media_body=MediaFileUpload(str(fisier), mimetype="video/mp4", resumable=True, chunksize=16 << 20), fields=campuri)
+    g = None
+    while g is None:
+        _s, g = cerere.next_chunk(num_retries=3)
+    if g.get("md5Checksum") != md5:
+        raise Eroare("copia din Drive nu e identică")
+    return g["webViewLink"].split("?")[0]
+
+
+def arhiveaza() -> None:
+    d = dosar = None
+    for v in api("?stare=publicat")["videos"]:
+        try:
+            if d is None:
+                d = drive()
+                dosar = dosar_drive(d)
+            fisier = LUCRU / v["id"] / "video.mp4"
+            if not fisier.exists() or fisier.stat().st_size != v["files"]["final"]:
+                fisier.parent.mkdir(parents=True, exist_ok=True)
+                descarca(v["final_url"], fisier, v["files"]["final"])
+            link = urca_drive(d, dosar, v, fisier)
+            stare(v["id"], "arhivat", arhiva=link, marime=fisier.stat().st_size)
+            print(f"{v['id']}: în Drive, {link}")
+        except Exception as e:  # noqa: BLE001  rămâne în cloud și se reîncearcă data viitoare
+            nota = f"Încă nu e în Drive: {e}"[:300]
+            print(f"{v['id']}: {nota}")
+            if v.get("nota") != nota:
+                stare(v["id"], "publicat", nota=nota)
+
+
 def main(argv=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = p.add_subparsers(dest="cmd", required=True)
-    for c in ("asteapta", "ia", "sincronizeaza"):
+    for c in ("asteapta", "ia", "sincronizeaza", "arhiveaza", "conecteaza-drive"):
         sp.add_parser(c)
     x = sp.add_parser("programeaza"); x.add_argument("id"); x.add_argument("--proba", action="store_true")
     x = sp.add_parser("elibereaza"); x.add_argument("id")
@@ -287,6 +363,11 @@ def main(argv=None) -> int:
         programeaza(a.id, a.proba)
     elif a.cmd == "elibereaza":
         stare(a.id, "aprobat")
+    elif a.cmd == "conecteaza-drive":
+        dosar_drive(drive(interactiv=True))
+        print("Drive conectat la contul Dirijor; dosarul e pregătit.")
+    elif a.cmd == "arhiveaza":
+        arhiveaza()
     else:
         sincronizeaza()
     return 0

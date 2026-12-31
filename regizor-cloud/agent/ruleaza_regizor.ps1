@@ -12,6 +12,7 @@ New-Item -ItemType File -Path $Lock -Force | Out-Null
 try {
     Set-Location $Proiect
     python -X utf8 regizor\regizor_cloud.py sincronizeaza 2>&1 | Out-File -FilePath $Log -Append -Encoding utf8
+    python -X utf8 regizor\regizor_cloud.py arhiveaza 2>&1 | Out-File -FilePath $Log -Append -Encoding utf8
     python -X utf8 regizor\regizor_cloud.py asteapta 2>&1 | Out-File -FilePath $Log -Append -Encoding utf8
     if ($LASTEXITCODE -ne 10) { exit $LASTEXITCODE }
     $exe = (Get-Command claude -ErrorAction SilentlyContinue).Source

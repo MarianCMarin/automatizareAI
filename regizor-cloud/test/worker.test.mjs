@@ -57,7 +57,14 @@ test('arhiva: publicatele rămân, dispare doar dublura; respinsele se șterg', 
   assert.equal(v.files.src, undefined); assert.equal((await (await mf.dispatchFetch(v.url)).arrayBuffer()).byteLength, 3000);
   assert.equal((await call('tel', 'GET', '/' + r)).s, 404);
   await cleanup({ BUCKET: B }, Date.now() + 4000 * 864e5);
-  assert.equal((await call('tel', 'GET', '/' + p)).j.stare, 'publicat');
+  assert.equal((await call('tel', 'GET', '/' + p)).j.stare, 'publicat', 'fără copie în Drive nu se șterge niciodată');
+  const link = 'https://drive.google.com/file/d/abc/view';
+  assert.equal((await st('ag', p, 'arhivat', { arhiva: link, marime: 2999 })).s, 400);
+  assert.equal((await st('ag', p, 'arhivat', { arhiva: 'https://altceva.ro/x', marime: 3000 })).s, 400);
+  assert.equal((await st('ag', p, 'arhivat', { arhiva: link, marime: 3000 })).s, 200);
+  await cleanup({ BUCKET: B }, Date.now() + 6e5); assert.equal((await mf.dispatchFetch(v.url)).status, 200);
+  await cleanup({ BUCKET: B }, Date.now() + 864e5); assert.equal((await mf.dispatchFetch(v.url)).status, 404);
+  const a = (await call('tel', 'GET', '/' + p)).j; assert.equal(a.arhiva, link); assert.equal(a.url, undefined);
 });
 test('linkul fără token corect nu merge', async () => {
   assert.equal((await mf.dispatchFetch(`${H}/m/cccccccccccccccc/${'0'.repeat(32)}/src.mp4`)).status, 404);

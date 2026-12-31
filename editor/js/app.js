@@ -1346,7 +1346,7 @@ async function startLot() {
   if (r) toast(`${r.stopped ? 'Lot oprit' : 'Lot gata'}: ${r.ok} randate${r.bad ? `, ${r.bad} cu probleme` : ''}.`, 8000);
 }
 
-const LOT_ST = { asteapta: 'așteaptă', lucrez: 'se montează…', randat: 'randat, pe telefon', urca: 'se urcă…', urcat: 'în cloud', eroare: 'problemă', de_verificat: 'de verificat', aprobat: 'aprobat, îl ia agentul', respins: 'respins', preluat: 'la agent', programat: 'programat', publicat: 'publicat' };
+const LOT_ST = { asteapta: 'așteaptă', lucrez: 'se montează…', randat: 'randat, pe telefon', urca: 'se urcă…', urcat: 'în cloud', eroare: 'problemă', de_verificat: 'de verificat', aprobat: 'aprobat, îl ia agentul', respins: 'respins', preluat: 'la agent', programat: 'programat', publicat: 'publicat', arhivat: 'în Drive' };
 function openLot(A) {
   const { items, cloud, cloudErr, running } = lot.state();
   const has = !!lot.cloudKey(), local = items.filter(i => !cloud.some(c => c.id === i.id));
@@ -1362,7 +1362,8 @@ function openLot(A) {
     ${cloudRows(['de_verificat'], 'De verificat')}
     ${local.length ? `<div class="lbl">Pe telefon (${local.length})</div><div class="list">${local.map(i => row(i, i.st, i.err || (i.st === 'urca' && i.prog ? Math.round(i.prog * 100) + '%' : ''), i.st === 'lucrez' || i.st === 'urca' ? '' : (i.st === 'randat' ? b('seeLocal', i.id, '▶ Vezi') : '') + (i.err ? b('retry', i.id, '↻') : '') + b('rm', i.id, '🗑'))).join('')}</div>` : ''}
     ${cloudRows(['aprobat', 'preluat', 'programat', 'eroare'], 'La agent')}
-    ${cloudRows(['publicat'], 'Arhiva: publicate')}
+    ${cloudRows(['publicat'], 'Publicate, urmează mutarea în Drive')}
+    ${cloudRows(['arhivat'], 'Arhiva din Drive')}
     ${cloudRows(['respins'], 'Respinse')}
     <div class="lbl">Cloudul Regizor</div>
     <input type="password" data-i="ckey" value="${esc(lot.cloudKey())}" placeholder="Cheia telefonului" autocomplete="off">
@@ -1382,6 +1383,7 @@ function openLot(A) {
 let lotSeen = 0;
 function viewLot(v) {
   if (!v) return;
+  if (v.arhiva) { window.open(v.arhiva, '_blank', 'noopener'); return; }
   sheetActions = {};
   const A = sheetActions, act = (a, t, c = '') => `<button class="act ${c}" data-a="${a}">${t}</button>`;
   const canFix = lot.state().items.some(i => i.id === v.id);
@@ -1395,7 +1397,7 @@ function viewLot(v) {
   A.yes = () => go(() => lot.decide(v.id, 'aprobat'), 'Aprobat ✓');
   A.no = () => go(() => lot.decide(v.id, 'respins'), 'Respins');
   A.undo = () => go(() => lot.decide(v.id, 'de_verificat'), 'Aprobarea e retrasă');
-  A.del = () => { if (confirm('Șterg videoul din cloud? Dispare și din arhivă.')) go(() => lot.removeCloud(v.id), 'Șters'); };
+  A.del = () => { if (confirm('Șterg videoul din cloud? Dacă nu l-ai salvat, dispare.')) go(() => lot.removeCloud(v.id), 'Șters'); };
   A.back = () => openTool('lot', true);
   A.save = async () => {
     busy('Aduc videoul din cloud…', null);

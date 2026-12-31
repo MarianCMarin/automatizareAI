@@ -1,5 +1,6 @@
 {
   "cloud": "https://cloud.dirijorai.com",
+  "dosar_drive": "Regizor - videouri publicate",
   "platforme": {
     "Facebook": { "activ": true, "ore": ["09:00", "13:00", "18:00"] },
     "TikTok": { "activ": false, "ore": ["12:00", "19:00"] },
