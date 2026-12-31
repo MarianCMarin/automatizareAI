@@ -3,6 +3,7 @@ import { PRESETS, planScenes, layoutAt, drawBigScene, drawSmallScenes, keywordIn
 import { FORMATS, drawFormat, drawFilm } from './formats.js';
 import { drawMap } from './harta.js';
 import { drawDirijor } from './dirijor.js';
+import * as lot from './lot.js';
 // fontul mare al regiei Dirijor (Anton): încărcat din timp, ca prima scenă să nu apară cu alt font
 try { document.fonts && document.fonts.load('80px Anton'); } catch (e) {}
 import { decodeAudio, mono, envelope, detectSpeech, detectBeats, transcribe, direct, learnFix, applyFixes, getFixes, setFixes } from './auto.js';
@@ -141,16 +142,26 @@ function setGain(p, v) {
   if (p.gain) p.gain.gain.value = v;
   else try { p.el.volume = clamp(v, 0, 1); } catch (e) {}
 }
+// La lot, aceleași playere trec de la un video la altul: iPhone lasă să pornească singure doar playerele
+// atinse o dată de om (prewarm, la apăsarea butonului).
+const spare = [];
+function newVid() {
+  const el = document.createElement('video');
+  el.playsInline = true; el.setAttribute('playsinline', ''); el.preload = 'auto';
+  poolBox.appendChild(el);
+  el.addEventListener('loadeddata', () => { if (!playing) draw(cur); });
+  return { el, gain: null };
+}
+function prewarm() {
+  while (spare.length < 2) { const p = newVid(); attachAudio(p); spare.push(p); }
+  spare.forEach(p => { try { p.el.play().catch(() => {}); } catch (e) {} });
+}
 function vidEl(mediaId, slot) {
   const key = mediaId + ':' + slot;
   let p = pool.get(key);
   if (!p) {
-    const el = document.createElement('video');
-    el.playsInline = true; el.setAttribute('playsinline', ''); el.preload = 'auto';
-    el.src = media.get(mediaId).url;
-    poolBox.appendChild(el);
-    el.addEventListener('loadeddata', () => { if (!playing) draw(cur); });
-    p = { el, gain: null };
+    p = spare.pop() || newVid();
+    p.el.src = media.get(mediaId).url;
     pool.set(key, p);
     attachAudio(p);
     if (slot === 'o') setGain(p, 0);
@@ -455,7 +466,7 @@ function drawText(tx, t, yOverride = null, onLight = false) {
 }
 
 // ================= Redare =================
-let raf = 0, pb = null, lastTs = 0, held = 0, onEnd = null, lastUi = 0;
+let raf = 0, pb = null, lastTs = 0, held = 0, stuck = 0, onEnd = null, lastUi = 0;
 
 function seekVisible(t) {
   const ci = clipAt(t);
@@ -555,7 +566,7 @@ function tick(ts) {
   if (pb.el) {
     if (pb.el.ended) cur = end;
     else if (!pb.el.paused && !pb.el.seeking && pb.el.readyState >= 3) { cur = pb.s + (pb.el.currentTime - c.in) / (c.speed || 1); held = 0; }
-    else { held += dt; if (held > 1.5) cur += dt; }
+    else { held += dt; if (held > 1.5) { cur += dt; stuck += dt; } }
   } else cur += dt;
   if (cur >= end - 0.01) {
     if (pb.el) pb.el.pause();
@@ -601,8 +612,9 @@ function pickMime() {
 }
 
 let cancelExport = null;
-async function exportVideo(longSide = 1920) {
+async function exportVideo(longSide = 1920, forLot = '') {
   if (!project.clips.length) return toast('Adaugă întâi un video');
+  stuck = 0;
   if (!window.MediaRecorder || !cv.captureStream) return toast('Browserul acesta nu poate exporta. Folosește Chrome sau Safari actualizat.');
   ensureAudio();
   stop();
@@ -615,18 +627,18 @@ async function exportVideo(longSide = 1920) {
   const waits = seekVisible(0).map(([el]) => waitEv(el, 'seeked', 3000));
   await Promise.all(waits);
   draw(0);
-  busy('Export… ține ecranul deschis până termin.', 0, true);
+  busy(forLot + 'Export… ține ecranul deschis până termin.', 0, true);
   const stream = cv.captureStream(30);
   recDest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
   try { master.disconnect(actx.destination); } catch (e) {}
   const mime = pickMime();
-  const rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: longSide >= 1900 ? 12e6 : 7e6, audioBitsPerSecond: 192000 });
+  const rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: forLot ? 7e6 : longSide >= 1900 ? 12e6 : 7e6, audioBitsPerSecond: 192000 });
   const chunks = [];
   rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
   const stopped = new Promise(r => { rec.onstop = r; });
   let cancelled = false;
   const T = totalDur();
-  const prog = setInterval(() => busy(`Export… ${Math.round(cur / T * 100)}% — ține ecranul deschis.`, cur / T, true), 300);
+  const prog = setInterval(() => busy(`${forLot}Export… ${Math.round(cur / T * 100)}% — ține ecranul deschis.`, cur / T, true), 300);
   await new Promise(res => {
     cancelExport = () => { cancelled = true; stop(); res(); };
     onEnd = res;
@@ -645,10 +657,14 @@ async function exportVideo(longSide = 1920) {
   setCanvasSize(PREVIEW);
   renderAt(0);
   unbusy();
-  if (cancelled) return toast('Export oprit');
+  if (cancelled) { if (!forLot) toast('Export oprit'); return null; }
   const type = (mime || 'video/webm').split(';')[0];
   const blob = new Blob(chunks, { type });
+  if (forLot) return blob;
   showResult(blob, type);
+  // cu cloudul legat, și videoul făcut separat ajunge singur la verificat
+  if (lot.cloudKey()) lot.addRendered(blob, aboutVideo()).then(() => toast('Îl urc în cloud. Îl aprobi din 📦 Lot.', 5000)).catch(e => toast(e.message));
+  return blob;
 }
 
 function showResult(blob, type) {
@@ -669,7 +685,7 @@ function showResult(blob, type) {
 
 // ================= Editări + istoric =================
 let saveT = 0;
-function save() { clearTimeout(saveT); saveT = setTimeout(() => db.set('project', project), 400); }
+function save() { if (inLot) return; clearTimeout(saveT); saveT = setTimeout(() => db.set('project', project), 400); }
 function edit(fn) {
   history.push(JSON.stringify(project));
   if (history.length > 60) history.shift();
@@ -787,6 +803,7 @@ function openSheet(tool, title, html) {
   $('#sheetTitle').textContent = title;
   sheetBody.innerHTML = html;
   sheet.hidden = false;
+  sheet.classList.toggle('tall', tool === 'lotview');
   document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === tool));
 }
 function closeSheet() { sheet.hidden = true; curTool = null; document.querySelectorAll('#tools button').forEach(b => b.classList.remove('on')); }
@@ -810,7 +827,7 @@ sheetBody.addEventListener('change', e => { inputHist = false; const f = sheetAc
 const chips = (act, list, val) => `<div class="row">${list.map(([v, l]) => `<button class="chip${String(v) === String(val) ? ' on' : ''}" data-a="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
 const COLORS = ['#ffffff', '#ffd400', '#ff3b5c', '#4de1ff', '#7bff6a', '#000000'];
 
-function refreshSheet() { if (curTool && curTool !== 'result' && curTool !== 'home') openTool(curTool, true); }
+function refreshSheet() { if (curTool && curTool !== 'lotview' && curTool !== 'result' && curTool !== 'home') openTool(curTool, true); }
 
 function openTool(tool, refresh) {
   if (!refresh && curTool === tool && !sheet.hidden && !selected) { closeSheet(); return; }
@@ -1139,21 +1156,14 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 30.12.2026 · v43 (ElevenLabs Scribe; începuturile întrerupte, oricât de lungi, se taie împreună cu ce spui din nou după ele).</p>
+      <p class="hint">Versiunea aplicației: 31.12.2026 · v44 (📦 Lot: mai multe videouri randate pe rând, urcate în cloud și aprobate de aici).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
-      stop();
-      for (const id of Object.keys(project.media)) db.delMedia(id);
-      pool.forEach(p => p.el.remove()); pool.clear();
-      if (musicP) { musicP.el.remove(); musicP = null; }
-      media.clear();
-      history.length = 0; future.length = 0;
-      project = newProject(); selected = null; cur = 0;
-      setCanvasSize(PREVIEW);
-      changed(); closeSheet();
+      resetProject();
     };
   }
+  if (tool === 'lot') return openLot(A);
   if (tool === 'export') {
     openSheet(tool, 'Exportă', `
       <div class="lbl">Calitate</div>
@@ -1161,6 +1171,18 @@ function openTool(tool, refresh) {
       <p class="hint">Durează cât videoul (${fmt(totalDur())}). Ține ecranul aprins.</p>`);
     A.go = v => exportVideo(+v);
   }
+}
+
+function resetProject() {
+  stop();
+  for (const id of Object.keys(project.media)) db.delMedia(id);
+  pool.forEach(p => p.el.remove()); pool.clear();
+  if (musicP) { musicP.el.remove(); musicP = null; }
+  media.clear();
+  history.length = 0; future.length = 0;
+  project = newProject(); selected = null; cur = 0;
+  setCanvasSize(PREVIEW);
+  changed(); closeSheet();
 }
 
 // ================= Auto =================
@@ -1174,6 +1196,7 @@ function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...a
 async function runAuto(ids, extra = {}) {
   if (!ids.length) return toast('Nu am primit niciun video');
   const o = autoOpts();
+  if (extra.lot) o.title = ''; // titlul scris de mână e al unui singur video
   const preset = PRESETS[o.style] || null;
   const pace = preset ? preset.pace : o.pace;
   stop(); closeSheet();
@@ -1229,7 +1252,7 @@ async function runAuto(ids, extra = {}) {
         sentences: (it.analysis.transcript || []).map(c => ({ text: c.text, s: +(+c.s).toFixed(2), e: +(+c.e).toFixed(2), w: (c.w || []).map(x => [x.w, +x.s.toFixed(2), +x.e.toFixed(2), x.cut ? 1 : 0]) })) })),
       clips: r.clips.map(c => [c.mediaId, +c.in.toFixed(2), +c.out.toFixed(2)]), takes: (r.takes || []).map(g => g.items.map(i => [+i.s.toFixed(2), +i.e.toFixed(2), i.text])) };
     if (!o.captions) r.texts = r.texts.filter(t => t.style !== 'caption');
-    if (!r.clips.length) { unbusy(); return toast('N-am găsit nimic de montat în fișierele astea'); }
+    if (!r.clips.length) { unbusy(); if (extra.lot) throw new Error('N-am găsit vorbire de montat'); return toast('N-am găsit nimic de montat în fișierele astea'); }
     edit(() => {
       project.clips = r.clips; project.overlays = r.overlays;
       project.texts = preset ? r.texts.filter(t => t.style !== 'title') : r.texts;
@@ -1247,6 +1270,7 @@ async function runAuto(ids, extra = {}) {
     unbusy();
     setCanvasSize(PREVIEW);
     renderAt(0);
+    if (extra.lot) { const err = asrErr; asrErr = ''; if (err) throw new Error('N-am putut asculta vocea: ' + err); return true; }
     const saved = ids.reduce((a, id) => a + (media.get(id).type === 'video' ? media.get(id).duration : 0), 0) - totalDur();
     const ns = (project.scenes || []).filter(s => ['steps', 'fact', 'concept', 'card', 'photo', 'kw'].includes(s.type)).length;
     const nt = (r.takes || []).length;
@@ -1256,14 +1280,139 @@ async function runAuto(ids, extra = {}) {
   } catch (e) {
     console.error(e);
     unbusy();
+    if (extra.lot) throw e;
     toast('Ceva n-a mers: ' + (e.message || e));
   }
+}
+
+// ================= Lot (mai multe videouri) =================
+let inLot = false, hidden = false;
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidden = true; });
+const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, '') + '…'; };
+const aboutVideo = () => { const text = (project.sentences || []).map(s => s.text).join(' '); return { dur: +totalDur().toFixed(1), title: cut((project.sentences || [])[0]?.text, 80), text: text.slice(0, 7900) }; };
+
+// scoate din memorie și din salvare tot ce ține de videoul curent al lotului; playerele se păstrează
+function dropLotMedia(keepId) {
+  for (const id of Object.keys(project.media)) {
+    if (id === keepId) continue;
+    const m = media.get(id);
+    for (const [k, p] of [...pool]) if (k.startsWith(id + ':')) { p.el.pause(); p.el.removeAttribute('src'); p.el.load(); pool.delete(k); spare.push(p); }
+    if (m) { URL.revokeObjectURL(m.url); media.delete(id); }
+    db.delMedia(id);
+  }
+}
+async function renderOne(src, it, pos) {
+  const tag = `Video ${pos.done + 1} din ${pos.total}\n`;
+  const mus = before.music && media.get(before.music.mediaId) ? { ...before.music } : null;
+  for (let attempt = 1; ; attempt++) {
+    project = newProject(); selected = null; cur = 0;
+    if (mus) { project.music = mus; project.media[mus.mediaId] = before.media[mus.mediaId]; }
+    setupMusic();
+    try {
+      const id = uid();
+      const m = await loadMedia(id, src, it.name);
+      if (m.type !== 'video' || !m.duration) throw new Error('Nu pot deschide fișierul');
+      await runAuto([id], { lot: true });
+      while (document.hidden) await new Promise(r => setTimeout(r, 500));
+      hidden = false;
+      const blob = await exportVideo(1920, tag);
+      if (!blob) return null;
+      // telefonul a trecut în alt ecran sau playerul s-a blocat: videoul ar avea imagini înghețate, deci se reface
+      const broken = hidden || stuck > Math.max(1, totalDur() * 0.03);
+      if (!broken) return { blob, ...aboutVideo() };
+      if (attempt >= 3) throw new Error(hidden ? 'Randarea a fost întreruptă: ține aplicația deschisă' : 'Telefonul s-a blocat la randare');
+    } finally { dropLotMedia(mus && mus.mediaId); }
+  }
+}
+let before = null;
+async function startLot() {
+  if (inLot || !lot.state().items.some(i => i.st === 'asteapta')) return toast('Nu e niciun video în așteptare');
+  ensureAudio(); prewarm(); stop(); closeSheet();
+  clearTimeout(saveT); await db.set('project', project);
+  before = project; inLot = true;
+  const hist = history.slice(), fut = future.slice();
+  let wake = null;
+  const lock = async () => { try { if (!document.hidden) wake = await navigator.wakeLock?.request('screen'); } catch (e) {} };
+  const again = () => { if (!document.hidden) lock(); };
+  await lock(); document.addEventListener('visibilitychange', again);
+  let r;
+  try { r = await lot.run(renderOne); } finally {
+    document.removeEventListener('visibilitychange', again);
+    try { wake && wake.release(); } catch (e) {}
+    project = before; before = null; inLot = false; selected = null; cur = 0;
+    history.splice(0, history.length, ...hist); future.splice(0, future.length, ...fut);
+    unbusy(); setupMusic(); setCanvasSize(PREVIEW); changed(); renderAt(0); openTool('lot', true);
+  }
+  if (r) toast(`${r.stopped ? 'Lot oprit' : 'Lot gata'}: ${r.ok} randate${r.bad ? `, ${r.bad} cu probleme` : ''}.`, 8000);
+}
+
+const LOT_ST = { asteapta: 'așteaptă', lucrez: 'se montează…', randat: 'randat, pe telefon', urca: 'se urcă…', urcat: 'în cloud', eroare: 'problemă', de_verificat: 'de verificat', aprobat: 'aprobat, îl ia agentul', respins: 'respins', preluat: 'la agent', programat: 'programat', publicat: 'publicat' };
+function openLot(A) {
+  const { items, cloud, cloudErr, running } = lot.state();
+  const has = !!lot.cloudKey(), local = items.filter(i => !cloud.some(c => c.id === i.id));
+  const wait = local.filter(i => i.st === 'asteapta').length;
+  const row = (x, st, sub, btn) => `<div class="item"><div class="grow"><b>${esc(x.title || x.name)}</b><div class="hint">${esc(LOT_ST[st] || st)}${x.dur ? ' · ' + fmt(x.dur) : ''}${sub ? ' · ' + esc(sub) : ''}</div></div>${btn}</div>`;
+  const b = (a, id, t) => `<button class="chip" data-a="${a}" data-v="${id}">${t}</button>`;
+  const cloudRows = (sts, title) => { const vs = cloud.filter(v => sts.includes(v.stare)); return vs.length ? `<div class="lbl">${title} (${vs.length})</div><div class="list">${vs.map(v => row(v, v.stare, v.nota || (v.programari || []).map(p => `${p.platforma} ${p.ora}`).join(', '), b('see', v.id, '▶ Vezi'))).join('')}</div>` : ''; };
+  openSheet('lot', '📦 Lot', `
+    <p class="hint">Alegi mai multe filmări, fiecare devine un video separat. Le montez și le randez pe rând; tu lași telefonul la încărcat, cu aplicația deschisă.</p>
+    <button class="primary big" data-a="add">＋ Alege filmările</button>
+    ${wait ? `<button class="primary big" data-a="go">▶ Pornește lotul (${wait})</button>` : ''}
+    ${cloudErr ? `<p class="hint">⚠️ ${esc(cloudErr)}</p>` : ''}
+    ${cloudRows(['de_verificat'], 'De verificat')}
+    ${local.length ? `<div class="lbl">Pe telefon (${local.length})</div><div class="list">${local.map(i => row(i, i.st, i.err || (i.st === 'urca' && i.prog ? Math.round(i.prog * 100) + '%' : ''), i.st === 'lucrez' || i.st === 'urca' ? '' : (i.st === 'randat' ? b('seeLocal', i.id, '▶ Vezi') : '') + (i.err ? b('retry', i.id, '↻') : '') + b('rm', i.id, '🗑'))).join('')}</div>` : ''}
+    ${cloudRows(['aprobat', 'preluat', 'programat', 'eroare'], 'La agent')}
+    ${cloudRows(['publicat'], 'Publicate')}
+    ${cloudRows(['respins'], 'Respinse')}
+    <div class="lbl">Cloudul Regizor</div>
+    <input type="password" data-i="ckey" value="${esc(lot.cloudKey())}" placeholder="Cheia telefonului" autocomplete="off">
+    <p class="hint">${has ? '✓ Legat: ce se randează urcă singur, iar ce aprobi ia agentul și programează.' : 'Fără cheie, videourile randate rămân pe telefon și le salvezi de aici.'}</p>
+    ${has ? '<div class="row"><button class="act" data-a="sync">↻ Actualizează</button></div>' : ''}`);
+  A.add = () => $('#fileLot').click();
+  A.go = () => startLot();
+  A.sync = () => { lot.uploadAll(); lot.refresh(); };
+  A.retry = id => lot.retry(id);
+  A.rm = id => { if (confirm('Scot videoul din lot? Se șterge și din aplicație.')) lot.remove(id); };
+  A.see = id => viewLot(cloud.find(v => v.id === id));
+  A.seeLocal = async id => { const blob = await lot.output(id); if (!blob) return toast('Fișierul nu mai e pe telefon'); showResult(blob, (blob.type || 'video/mp4').split(';')[0]); };
+  A['in:ckey'] = v => lot.setCloud('cloudKey', v);
+  A['ch:ckey'] = () => { lot.uploadAll(); lot.refresh(); };
+  if (has && !running && Date.now() - lotSeen > 15000) { lotSeen = Date.now(); lot.refresh(); }
+}
+let lotSeen = 0;
+function viewLot(v) {
+  if (!v) return;
+  sheetActions = {};
+  const A = sheetActions, act = (a, t, c = '') => `<button class="act ${c}" data-a="${a}">${t}</button>`;
+  const canFix = lot.state().items.some(i => i.id === v.id);
+  openSheet('lotview', LOT_ST[v.stare] || 'Video', `
+    <video class="result" src="${esc(v.url)}" controls playsinline></video>
+    <div class="row">${['de_verificat', 'respins'].includes(v.stare) ? act('yes', '✓ Aprob', 'ok') : ''}${v.stare === 'de_verificat' ? act('no', '✕ Respinge', 'danger') : ''}${v.stare === 'aprobat' ? act('undo', '↶ Retrage aprobarea') : ''}</div>
+    <div class="row">${canFix && ['de_verificat', 'respins'].includes(v.stare) ? act('fix', '✂ Corectează în editor') : ''}${['de_verificat', 'respins', 'publicat', 'aprobat', 'eroare'].includes(v.stare) ? act('del', '🗑 Șterge', 'danger') : ''}${act('back', '← Înapoi')}</div>
+    ${(v.programari || []).map(p => `<div class="lbl">${esc(p.platforma)} · ${esc(p.ora)}${p.stare ? ' · ' + esc(p.stare) : ''}</div><p class="hint">${esc(p.text)}</p>`).join('')}
+    ${v.nota ? `<p class="hint">⚠️ ${esc(v.nota)}</p>` : ''}`);
+  const go = async (f, msg) => { try { await f(); toast(msg); const n = lot.state().cloud.find(x => x.stare === 'de_verificat'); if (n && v.stare === 'de_verificat') viewLot(n); else openTool('lot', true); } catch (e) { toast(e.message, 5000); } };
+  A.yes = () => go(() => lot.decide(v.id, 'aprobat'), 'Aprobat ✓');
+  A.no = () => go(() => lot.decide(v.id, 'respins'), 'Respins');
+  A.undo = () => go(() => lot.decide(v.id, 'de_verificat'), 'Aprobarea e retrasă');
+  A.del = () => { if (confirm('Șterg videoul din cloud?')) go(() => lot.removeCloud(v.id), 'Șters'); };
+  A.back = () => openTool('lot', true);
+  A.fix = async () => {
+    const src = await lot.source(v.id);
+    if (!src) return toast('Filmarea nu mai e pe telefon');
+    if (project.clips.length && !confirm('Deschid filmarea în editor? Înlocuiește proiectul curent.')) return;
+    ensureAudio();
+    if (v.stare === 'de_verificat') lot.decide(v.id, 'respins').catch(() => {});
+    resetProject();
+    const [m] = await importFiles([new File([src], v.name, { type: src.type })]);
+    if (m) runAuto([m.id], { noExport: true });
+  };
 }
 
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v43';
+const VERSION_TAG = 'v44';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }
@@ -1342,6 +1491,7 @@ $('#btnHome').onclick = () => openTool('home');
 $('#btnExport').onclick = () => openTool('export');
 $('#btnAspect').onclick = () => { const k = Object.keys(ASPECTS); edit(() => { project.aspect = k[(k.indexOf(project.aspect) + 1) % k.length]; setCanvasSize(PREVIEW); }); };
 $('#btnAutoStart').onclick = () => { ensureAudio(); $('#fileAuto').click(); };
+$('#btnLotStart').onclick = () => openTool('lot');
 $('#btnManualStart').onclick = () => $('#fileMedia').click();
 
 const takeFiles = input => { const f = [...input.files]; input.value = ''; return f; };
@@ -1380,6 +1530,15 @@ $('#fileMusic').onchange = async e => {
   if (curTool === 'auto') refreshSheet(); else openTool('music', true);
 };
 
+$('#fileLot').onchange = async e => {
+  const fs = takeFiles(e.target);
+  if (!fs.length) return;
+  busy(`Pun ${fs.length} videouri în lot…`, null);
+  try { await lot.addFiles(fs); } catch (err) { toast(err.message, 6000); }
+  unbusy(); openTool('lot', true);
+  toast('Apasă „Pornește lotul”');
+};
+
 window.addEventListener('resize', () => { renderTimeline(); updateTimeUI(true); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && exporting) toast('Exportul merge doar cu aplicația deschisă!'); });
 
@@ -1405,6 +1564,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && exp
   }
   changed();
   renderAt(0);
+  lot.onChange(() => { if (curTool === 'lot' && !sheet.contains(document.activeElement?.closest?.('input'))) openTool('lot', true); });
+  lot.init();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.__regizor = { get project() { return project; }, media, runAuto, exportVideo, totalDur, renderAt, addPhotos, get cur() { return cur; } };
+  window.__regizor = { lot, startLot, get project() { return project; }, media, runAuto, exportVideo, totalDur, renderAt, addPhotos, get cur() { return cur; } };
 })();
