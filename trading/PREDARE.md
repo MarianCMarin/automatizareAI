@@ -1,6 +1,6 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v24**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v25**.
 
 ## Ce face aplicația
 - **Ecranul principal (Azi):** INTRĂ LONG, ȚINE, IEȘI sau AȘTEAPTĂ pentru 9 monede, pe futures cu levier x2 sau x5, după regula Donchian 100 pe 4h, doar LONG. Totul e pe hârtie; vezi v23 mai jos.
@@ -119,6 +119,10 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - Marian vrea futures cu levier, nu spot.
 
    **v24 (corectură, regula e neschimbată):** notificările INTRĂ LONG și IEȘI vin doar pentru semnalele luate de cont. Înainte, la 3 semnale deodată, telefonul anunța și moneda pentru care ecranul spunea că nu e loc.
+
+   **v25 (doar texte):** prețurile au toate format românesc (468,900, nu 468.900), stopul la SHORT „coboară după preț”, iar pozițiile v5 din Avansat sunt marcate ca experiment, nu ca „Ce faci acum”.
+
+   **Primele semnale reale** (31.12.2026, captura lui Marian, v24): BTC și ETH intrate, BNB fără loc în cont. Procentele de pe ecran se verifică.
 5. **Etichete și Rapid.** ✅ Făcută în v18:
    - SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE în Azi, Semnale și notificări;
    - setup-ul nu mai e formulat ca recomandare;
