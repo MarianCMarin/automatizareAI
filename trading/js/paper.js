@@ -83,6 +83,8 @@
     const t = acc.taken.filter(x => x.sym === sym).sort((a, b) => b.closedAt - a.closedAt)[0];
     return t && now - t.closedAt < DAY ? { k: 'IESI', x: t } : { k: 'ASTEAPTA' };
   }
+  // Semnalul a fost luat de cont? Doar pentru astea se trimit notificări, ca telefonul să spună același lucru ca ecranul.
+  const inAccount = (acc, x) => acc.open.concat(acc.taken).some(t => t.sym === x.sym && t.openedAt === x.openedAt);
   // Valoarea poziției pentru soldul dat și marja ei la levierul L. Riscul rămâne același la orice levier.
   // `safe`: stopul e destul de departe de lichidarea aproximativă (1/L), cu o rezervă de 20%.
   function size(balance, riskFrac, L) {
@@ -110,6 +112,6 @@
     return e;
   }
 
-  const api = { CFG, RULES, MS, FROM, runRule, account, evaluate, watch, status, size };
+  const api = { CFG, RULES, MS, FROM, runRule, account, evaluate, watch, status, inAccount, size };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Paper = api;
 })(typeof self !== 'undefined' ? self : this);

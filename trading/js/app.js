@@ -1178,6 +1178,9 @@ async function paperRefresh(events) {
       paper.coins[sym] = { rules: res, price: last, at: now, watch: Paper.watch(bars, now) };
     } catch (e) { errs.push(sym); }
   }
+  // abia după toate monedele se știe pe care le ia contul (cel mult 2 poziții, oprit la −10%)
+  const acc = paperData('D100').acc;
+  events.splice(0, events.length, ...events.filter(e => Paper.inAccount(acc, e.x)));
   paperErr = errs;
   // cu monede lipsă reîncearcă peste ~2 minute
   paper.at = errs.length ? now - 8 * 60000 : now;
@@ -1588,7 +1591,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '23';
+var APP_VERSION = '24';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
