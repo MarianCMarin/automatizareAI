@@ -1156,7 +1156,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 31.12.2026 · v44 (📦 Lot: mai multe videouri randate pe rând, urcate în cloud și aprobate de aici).</p>
+      <p class="hint">Versiunea aplicației: 31.12.2026 · v46 (📦 Lot: videourile deja editate se urcă direct în cloud, fără randare).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1351,13 +1351,14 @@ function openLot(A) {
   const { items, cloud, cloudErr, running } = lot.state();
   const has = !!lot.cloudKey(), local = items.filter(i => !cloud.some(c => c.id === i.id));
   const wait = local.filter(i => i.st === 'asteapta').length;
-  const row = (x, st, sub, btn) => `<div class="item"><div class="grow"><b>${esc(x.title || x.name)}</b><div class="hint">${esc(LOT_ST[st] || st)}${x.dur ? ' · ' + fmt(x.dur) : ''}${sub ? ' · ' + esc(sub) : ''}</div></div>${btn}</div>`;
+  const row = (x, st, sub, btn) => `<div class="item"><div class="grow"><b>${esc(x.title || x.name)}</b><div class="hint">${esc(x.direct && st === 'randat' ? 'de urcat în cloud' : LOT_ST[st] || st)}${x.dur ? ' · ' + fmt(x.dur) : ''}${sub ? ' · ' + esc(sub) : ''}</div></div>${btn}</div>`;
   const b = (a, id, t) => `<button class="chip" data-a="${a}" data-v="${id}">${t}</button>`;
   const cloudRows = (sts, title) => { const vs = cloud.filter(v => sts.includes(v.stare)); return vs.length ? `<div class="lbl">${title} (${vs.length})</div><div class="list">${vs.map(v => row(v, v.stare, v.nota || (v.programari || []).map(p => `${p.platforma} ${p.ora}`).join(', '), b('see', v.id, '▶ Vezi'))).join('')}</div>` : ''; };
   openSheet('lot', '📦 Lot', `
     <p class="hint">Alegi mai multe filmări, fiecare devine un video separat. Le montez și le randez pe rând; tu lași telefonul la încărcat, cu aplicația deschisă.</p>
     <button class="primary big" data-a="add">＋ Alege filmările</button>
     ${wait ? `<button class="primary big" data-a="go">▶ Pornește lotul (${wait})</button>` : ''}
+    ${wait && !running ? '<button class="act big" data-a="direct">⬆ Sunt deja editate, urcă-le direct</button>' : ''}
     ${cloudErr ? `<p class="hint">⚠️ ${esc(cloudErr)}</p>` : ''}
     ${cloudRows(['de_verificat'], 'De verificat')}
     ${local.length ? `<div class="lbl">Pe telefon (${local.length})</div><div class="list">${local.map(i => row(i, i.st, i.err || (i.st === 'urca' && i.prog ? Math.round(i.prog * 100) + '%' : ''), i.st === 'lucrez' || i.st === 'urca' ? '' : (i.st === 'randat' ? b('seeLocal', i.id, '▶ Vezi') : '') + (i.err ? b('retry', i.id, '↻') : '') + b('rm', i.id, '🗑'))).join('')}</div>` : ''}
@@ -1370,6 +1371,7 @@ function openLot(A) {
     ${has ? '<div class="row"><button class="act" data-a="sync">↻ Actualizează</button></div>' : ''}`);
   A.add = () => $('#fileLot').click();
   A.go = () => startLot();
+  A.direct = () => lot.uploadDirect().catch(e => toast(e.message, 6000));
   A.sync = () => { lot.uploadAll(); lot.refresh(); };
   A.retry = id => lot.retry(id);
   A.rm = id => { if (confirm('Scot videoul din lot? Se șterge și din aplicație.')) lot.remove(id); };
@@ -1412,7 +1414,7 @@ function viewLot(v) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v44';
+const VERSION_TAG = 'v46';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }
