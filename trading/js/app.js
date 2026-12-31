@@ -164,7 +164,7 @@ function replay(tid, sym, big, fine, now, events) {
     const rec = walkAny(pos, path(big, fine, pos.checkedFrom, Infinity), events);
     if (rec) { st.log.push(finish(rec, big, tid)); delete st.positions[sym]; events.push({ type: 'closed', rec, tid }); }
   }
-  // Stopul urcă după preț (trailing): anunțăm când s-a mutat cu cel puțin 0,25R față de ultimul anunț.
+  // Stopul urmărește prețul (trailing): anunțăm când s-a mutat cu cel puțin 0,25R față de ultimul anunț.
   const op = st.positions[sym];
   if (op && op.partialTaken) {
     const told = op.toldStop == null ? op.entry : op.toldStop;
@@ -259,19 +259,20 @@ function actionBoard() {
     const price = market[tid][p.sym] && market[tid][p.sym].price, live = price ? unrealized(p, price) : null;
     const todo = !p.partialTaken
       ? `<b>ȚINE poziția.</b> Stop-loss la <b class="neg">${fmt(p.stop)}</b>. Când prețul ajunge la <b class="pos">${fmt(part)}</b>, închizi jumătate.`
-      : `<b>Jumătate luată.</b> Stop-loss-ul trebuie să fie la <b>${fmt(p.stop)}</b> ${p.stop === p.entry ? '(la intrare, nu mai poți pierde)' : '(urcă după preț)'}. Restul îl ții până îl atinge.`;
+      : `<b>Jumătate luată.</b> Stop-loss-ul trebuie să fie la <b>${fmt(p.stop)}</b> ${p.stop === p.entry ? '(la intrare, nu mai poți pierde)' : `(${long ? 'urcă' : 'coboară'} după preț)`}. Restul îl ții până îl atinge.`;
     return `<div class="entry ${long ? 'long' : 'short'} act" data-pick="${tid}:${p.sym}">
       <div class="eh"><b>${long ? '⬆' : '⬇'} ${DIR[p.side]} ${p.sym} x${p.leverage}</b><span class="tag">${TRACKS[tid].label}${tid === 'h1' ? '' : ' · experiment'}</span></div>
       <div class="ep"><span>Intrare<br><b>${fmt(p.entry)}</b></span><span>Acum<br><b>${fmt(price)}</b></span><span>Pe marjă<br><b class="${live >= 0 ? 'pos' : 'neg'}">${live == null ? '–' : pct(live)}</b></span></div>
       <p class="todo">${todo}</p></div>`;
   };
   const done = ({ r, tid }) => `<div class="exit"><b>IEȘIT ${r.side === 'LONG' ? '⬆' : '⬇'} ${r.sym}</b> la ${fmt(r.exit)} · ${esc(r.reason)} · <b class="${r.net >= 0 ? 'pos' : 'neg'}">${pct(r.net)}</b> <small class="muted">${TRACKS[tid].label}, ${ago(r.closedAt)}</small></div>`;
-  return `<div class="board"><h3>Ce faci acum <small>${open.length} ${open.length === 1 ? 'poziție deschisă' : 'poziții deschise'}</small></h3>
+  return `<div class="board"><h3>Reguli vechi v5 <small>${open.length} ${open.length === 1 ? 'poziție deschisă' : 'poziții deschise'}</small></h3>
+    <p class="note"><b>Experiment pe hârtie, nu recomandare.</b> Regulile v5 au pierdut la test, după costuri. Ce urmezi e în <b>Azi</b>.</p>
     ${open.map(card).join('')}${recent.length ? `<div class="exits">${recent.slice(0, 4).map(done).join('')}</div>` : ''}</div>`;
 }
 
 // ---------- formatare ----------
-const fmt = x => x == null ? '–' : x >= 1000 ? x.toLocaleString('ro-RO', { maximumFractionDigits: 1 }) : x >= 1 ? x.toFixed(3) : x.toFixed(5);
+const fmt = x => x == null ? '–' : (d => x.toLocaleString('ro-RO', { minimumFractionDigits: d, maximumFractionDigits: d }))(x >= 1000 ? 1 : x >= 1 ? 3 : 5);
 const pct = (x, d = 2) => (x >= 0 ? '+' : '') + (x * 100).toFixed(d) + '%';
 const usd = x => (x >= 0 ? '+' : '') + x.toFixed(2) + ' USDT';
 const time = ms => new Date(ms).toLocaleString('ro-RO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -1591,7 +1592,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '24';
+var APP_VERSION = '25';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

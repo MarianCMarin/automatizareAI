@@ -48,7 +48,8 @@ export async function remove(id) {
   persist();
 }
 export const source = id => db.getMedia('src:' + id);
-export const output = id => db.getMedia('out:' + id);
+// la urcarea directă se trimite chiar filmarea, neschimbată
+export const output = id => items.find(i => i.id === id)?.direct ? source(id) : db.getMedia('out:' + id);
 export function retry(id) { const it = items.find(i => i.id === id); if (!it) return; it.err = ''; if (it.size) { it.st = 'randat'; persist(); queueUpload(it); } else { it.st = 'asteapta'; persist(); } }
 export const stopRun = () => { stopAsked = true; };
 
@@ -74,6 +75,53 @@ export async function run(render) {
     }
   } finally { running = false; persist(); }
   return { ok, bad, stopped: stopAsked };
+}
+
+// ---------- urcare directă: videouri deja editate, fără montaj și fără randare ----------
+const MAX_SIZE = 200 * 10 * 1024 * 1024; // cloudul primește cel mult 200 de bucăți a 10 MB
+let checking = false;
+function probe(blob) {
+  return new Promise((ok, fail) => {
+    const v = document.createElement('video'), url = URL.createObjectURL(blob);
+    const end = r => { clearTimeout(t); v.onloadedmetadata = v.ondurationchange = v.onerror = null; v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); r ? ok(r) : fail(new Error('Nu pot citi videoul. Exportă-l din nou ca MP4.')); };
+    const t = setTimeout(end, 15000, null);
+    const done = () => { if (isFinite(v.duration)) end({ w: v.videoWidth, h: v.videoHeight, dur: v.duration }); };
+    v.onerror = () => end();
+    // unele fișiere WebM nu au durata scrisă: o aflăm sărind la capăt
+    v.onloadedmetadata = () => { if (isFinite(v.duration)) return done(); v.ondurationchange = done; v.currentTime = 1e7; };
+    v.preload = 'metadata'; v.muted = true; v.src = url;
+  });
+}
+async function check(name, blob) {
+  const type = blob.type.split(';')[0] || (/\.mp4$/i.test(name) ? 'video/mp4' : /\.webm$/i.test(name) ? 'video/webm' : '');
+  if (!['video/mp4', 'video/webm'].includes(type)) throw new Error('Format neacceptat: cloudul primește doar MP4 sau WebM');
+  if (!blob.size) throw new Error('Fișierul e gol');
+  if (blob.size > MAX_SIZE) throw new Error('Fișier prea mare: maximum 2000 MB');
+  const { w, h, dur } = await probe(blob);
+  if (!w || !h || Math.abs(w / h - 9 / 16) > 0.01) throw new Error(`Nu e vertical 9:16 (are ${w}×${h})`);
+  const d = Math.round(dur * 10) / 10;
+  if (d < 3 || d > 90) throw new Error(`Are ${d} s: trebuie între 3 și 90 de secunde`);
+  return { type, size: blob.size, dur: d };
+}
+export async function uploadDirect() {
+  if (checking || running) return;
+  if (!cloudKey()) throw new Error('Pune întâi cheia telefonului, jos, la „Cloudul Regizor”');
+  checking = true;
+  try {
+    for (const it of items.filter(i => i.st === 'asteapta')) {
+      // între timp putea fi scos din lot sau luat la montaj
+      const free = () => items.includes(it) && it.st === 'asteapta';
+      if (!free()) continue;
+      try {
+        const src = await source(it.id);
+        if (!src) throw new Error('Fișierul nu mai e pe telefon');
+        const info = await check(it.name, src);
+        if (!free()) continue;
+        Object.assign(it, info, { st: 'randat', direct: true, err: '' });
+        persist(); queueUpload(it);
+      } catch (e) { if (free()) { it.err = String(e && e.message || e).slice(0, 160); persist(); } }
+    }
+  } finally { checking = false; }
 }
 
 // ---------- cloud ----------

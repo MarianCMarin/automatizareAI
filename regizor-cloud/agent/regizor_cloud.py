@@ -117,6 +117,17 @@ def descarca(url: str, fisier: Path, marime: int) -> None:
         raise Eroare("descărcare incompletă")
 
 
+def transcrie(video: Path, iesire: Path) -> str:
+    """Videourile urcate direct vin fără transcriere: o face laptopul, local, cu tools/transcribe.py."""
+    unealta = PROIECT.parents[1] / "tools" / "transcribe.py"
+    subprocess.run([sys.executable, str(unealta), str(video), "--out", str(iesire), "--json-out", str(iesire.with_suffix(".json")),
+                    "--language", "ro", "--model", "medium"], check=True, stdout=subprocess.DEVNULL)
+    text = iesire.read_text(encoding="utf-8").strip() if iesire.exists() else ""
+    if not text:
+        raise Eroare("nu s-a auzit vorbire, deci nu am din ce scrie textul postării")
+    return text
+
+
 def ia() -> list[str]:
     luate = []
     for v in aprobate():
@@ -132,6 +143,8 @@ def ia() -> list[str]:
             sursa, final = dosar / ("sursa." + v["ext"]), dosar / "video.mp4"
             descarca(v["url"], sursa, v["files"]["src"])
             v["dur"] = round(pregateste(sursa, final), 1)
+            if not v.get("text"):
+                v["text"] = transcrie(final, dosar / "transcriere.txt")
             v["final_url"] = urca_final(vid, final)["final_url"]
             (dosar / "fisa.json").write_text(json.dumps(v, ensure_ascii=False, indent=2), encoding="utf-8")
             (dosar / "transcriere.txt").write_text(v.get("text", ""), encoding="utf-8")

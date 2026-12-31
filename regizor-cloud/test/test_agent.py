@@ -83,5 +83,18 @@ class Arhiva(unittest.TestCase):
         self.assertEqual((c[0][0], len(creat)), ("arhivat", 1))
 
 
+class Transcriere(unittest.TestCase):
+    def test_video_urcat_direct(self):
+        for spus in ("Salut.", ""):
+            with tempfile.TemporaryDirectory() as t:
+                f = Path(t) / "transcriere.txt"
+                with mock.patch.object(rc.subprocess, "run", lambda *a, **k: f.write_text(spus, encoding="utf-8")):
+                    if spus:
+                        self.assertEqual(rc.transcrie(Path(t) / "v.mp4", f), spus)
+                    else:
+                        with self.assertRaises(rc.Eroare):
+                            rc.transcrie(Path(t) / "v.mp4", f)
+
+
 if __name__ == "__main__":
     unittest.main()
