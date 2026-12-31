@@ -45,6 +45,7 @@ function view(m, origin) {
   const { token, uploads, ...v } = m;
   if (m.files?.src) v.url = `${origin}/m/${fileKey(m, 'src').slice(6)}`;
   if (m.files?.final) v.final_url = `${origin}/m/${fileKey(m, 'final').slice(6)}`;
+  if (!v.url && v.final_url) v.url = v.final_url; // după arhivare rămâne doar varianta finală
   return v;
 }
 async function listKeys(env, prefix) {
@@ -169,14 +170,18 @@ async function api(req, env, url) {
   return fail(404, 'Nu există');
 }
 
-// Curățenie zilnică: fișierele publicate de peste 30 de zile și cele respinse de peste 7, ca să încapă în spațiul gratuit.
+// Curățenie zilnică. Videourile publicate NU se șterg niciodată singure: după 7 zile dispare doar dublura
+// (randarea brută), iar varianta finală rămâne în arhivă. Se șterg singure doar cele respinse și urcările rămase la jumătate.
 export async function cleanup(env, now = Date.now()) {
   let n = 0;
   for (const o of await listKeys(env, 'meta/')) {
     const m = await env.BUCKET.get(o.key).then(x => x && x.json());
     if (!m) continue;
     const age = now - Date.parse(m.updated);
-    if ((m.stare === 'publicat' && age > 30 * DAY) || (m.stare === 'respins' && age > 7 * DAY) || (m.stare === 'urca' && age > 2 * DAY)) {
+    if (m.stare === 'publicat' && age > 7 * DAY && m.files.src && m.files.final) {
+      await env.BUCKET.delete(fileKey(m, 'src')); delete m.files.src;
+      await store(env, m, o.etag); n++;
+    } else if ((m.stare === 'respins' && age > 7 * DAY) || (m.stare === 'urca' && age > 2 * DAY)) {
       await removeFiles(env, m); await env.BUCKET.delete(o.key); n++;
     }
   }

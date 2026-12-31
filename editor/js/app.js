@@ -1156,7 +1156,7 @@ function openTool(tool, refresh) {
     openSheet(tool, 'Proiect', `
       <div class="row"><button class="act danger" data-a="new">Începe un proiect nou</button></div>
       <p class="hint">Proiectul se salvează singur pe telefon. Ca s-o ai ca aplicație: în meniul browserului alege „Adaugă pe ecranul principal”.</p>
-      <p class="hint">Versiunea aplicației: 31.12.2026 · v44 (📦 Lot: mai multe videouri randate pe rând, urcate în cloud și aprobate de aici).</p>
+      <p class="hint">Versiunea aplicației: 31.12.2026 · v45 (📦 Lot: mai multe videouri randate pe rând, urcate în cloud și aprobate de aici).</p>
       <p class="hint">Exportul se face în timp real (un video de 60s durează ~60s). Ține ecranul aprins și aplicația deschisă.</p>`);
     A.new = async () => {
       if (!confirm('Șterg proiectul curent și pornesc unul nou?')) return;
@@ -1362,7 +1362,7 @@ function openLot(A) {
     ${cloudRows(['de_verificat'], 'De verificat')}
     ${local.length ? `<div class="lbl">Pe telefon (${local.length})</div><div class="list">${local.map(i => row(i, i.st, i.err || (i.st === 'urca' && i.prog ? Math.round(i.prog * 100) + '%' : ''), i.st === 'lucrez' || i.st === 'urca' ? '' : (i.st === 'randat' ? b('seeLocal', i.id, '▶ Vezi') : '') + (i.err ? b('retry', i.id, '↻') : '') + b('rm', i.id, '🗑'))).join('')}</div>` : ''}
     ${cloudRows(['aprobat', 'preluat', 'programat', 'eroare'], 'La agent')}
-    ${cloudRows(['publicat'], 'Publicate')}
+    ${cloudRows(['publicat'], 'Arhiva: publicate')}
     ${cloudRows(['respins'], 'Respinse')}
     <div class="lbl">Cloudul Regizor</div>
     <input type="password" data-i="ckey" value="${esc(lot.cloudKey())}" placeholder="Cheia telefonului" autocomplete="off">
@@ -1388,15 +1388,20 @@ function viewLot(v) {
   openSheet('lotview', LOT_ST[v.stare] || 'Video', `
     <video class="result" src="${esc(v.url)}" controls playsinline></video>
     <div class="row">${['de_verificat', 'respins'].includes(v.stare) ? act('yes', '✓ Aprob', 'ok') : ''}${v.stare === 'de_verificat' ? act('no', '✕ Respinge', 'danger') : ''}${v.stare === 'aprobat' ? act('undo', '↶ Retrage aprobarea') : ''}</div>
-    <div class="row">${canFix && ['de_verificat', 'respins'].includes(v.stare) ? act('fix', '✂ Corectează în editor') : ''}${['de_verificat', 'respins', 'publicat', 'aprobat', 'eroare'].includes(v.stare) ? act('del', '🗑 Șterge', 'danger') : ''}${act('back', '← Înapoi')}</div>
+    <div class="row">${canFix && ['de_verificat', 'respins'].includes(v.stare) ? act('fix', '✂ Corectează în editor') : ''}${['de_verificat', 'respins', 'publicat', 'aprobat', 'eroare'].includes(v.stare) ? act('del', '🗑 Șterge', 'danger') : ''}${act('save', '⬇ Salvează pe telefon')}${act('back', '← Înapoi')}</div>
     ${(v.programari || []).map(p => `<div class="lbl">${esc(p.platforma)} · ${esc(p.ora)}${p.stare ? ' · ' + esc(p.stare) : ''}</div><p class="hint">${esc(p.text)}</p>`).join('')}
     ${v.nota ? `<p class="hint">⚠️ ${esc(v.nota)}</p>` : ''}`);
   const go = async (f, msg) => { try { await f(); toast(msg); const n = lot.state().cloud.find(x => x.stare === 'de_verificat'); if (n && v.stare === 'de_verificat') viewLot(n); else openTool('lot', true); } catch (e) { toast(e.message, 5000); } };
   A.yes = () => go(() => lot.decide(v.id, 'aprobat'), 'Aprobat ✓');
   A.no = () => go(() => lot.decide(v.id, 'respins'), 'Respins');
   A.undo = () => go(() => lot.decide(v.id, 'de_verificat'), 'Aprobarea e retrasă');
-  A.del = () => { if (confirm('Șterg videoul din cloud?')) go(() => lot.removeCloud(v.id), 'Șters'); };
+  A.del = () => { if (confirm('Șterg videoul din cloud? Dispare și din arhivă.')) go(() => lot.removeCloud(v.id), 'Șters'); };
   A.back = () => openTool('lot', true);
+  A.save = async () => {
+    busy('Aduc videoul din cloud…', null);
+    try { const r = await fetch(v.url); if (!r.ok) throw new Error(); const blob = await r.blob(); unbusy(); showResult(blob, (blob.type || 'video/mp4').split(';')[0]); }
+    catch (e) { unbusy(); toast('Nu am putut aduce videoul. Verifică internetul.'); }
+  };
   A.fix = async () => {
     const src = await lot.source(v.id);
     if (!src) return toast('Filmarea nu mai e pe telefon');
@@ -1412,7 +1417,7 @@ function viewLot(v) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v44';
+const VERSION_TAG = 'v45';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }

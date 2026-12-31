@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Miniflare } from 'miniflare';
+import { cleanup } from '../worker.js';
 import { fileURLToPath } from 'node:url';
 const mf = new Miniflare({ modules: true, scriptPath: fileURLToPath(new URL('../worker.js', import.meta.url)), compatibilityDate: '2026-08-01', r2Buckets: ['BUCKET'], bindings: { PHONE_KEY: 'tel', AGENT_KEY: 'ag', ORIGINS: 'https://mariancmarin.github.io' } });
 test.after(() => mf.dispose());
@@ -46,6 +47,17 @@ test('aceeași urcare trimisă din nou nu dublează; agentul nu adaugă', async 
   assert.equal((await call('tel', 'POST', '', { id, type: 'video/mp4' })).j.stare, 'de_verificat');
   assert.equal((await call('ag', 'POST', '', { id: 'dddddddddddddddd', type: 'video/mp4' })).s, 403);
   assert.equal((await call('ag', 'DELETE', '/' + id)).s, 403);
+});
+test('arhiva: publicatele rămân, dispare doar dublura; respinsele se șterg', async () => {
+  const B = await mf.getR2Bucket('BUCKET'), p = 'eeeeeeeeeeeeeeee', r = 'ffffffffffffffff';
+  await mk(p); await st('tel', p, 'aprobat'); await st('ag', p, 'preluat'); await up('ag', p, Buffer.alloc(3000, 9)); await st('ag', p, 'programat'); await st('ag', p, 'publicat');
+  await mk(r); await st('tel', r, 'respins');
+  await cleanup({ BUCKET: B }, Date.now() + 400 * 864e5);
+  const v = (await call('tel', 'GET', '/' + p)).j;
+  assert.equal(v.files.src, undefined); assert.equal((await (await mf.dispatchFetch(v.url)).arrayBuffer()).byteLength, 3000);
+  assert.equal((await call('tel', 'GET', '/' + r)).s, 404);
+  await cleanup({ BUCKET: B }, Date.now() + 4000 * 864e5);
+  assert.equal((await call('tel', 'GET', '/' + p)).j.stare, 'publicat');
 });
 test('linkul fără token corect nu merge', async () => {
   assert.equal((await mf.dispatchFetch(`${H}/m/cccccccccccccccc/${'0'.repeat(32)}/src.mp4`)).status, 404);

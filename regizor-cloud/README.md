@@ -8,7 +8,7 @@ Telefon (Regizor, 📦 Lot) → cloud → Marian aprobă pe telefon → agentul 
 
 Două chei. Cea de telefon urcă, aprobă și șterge. Cea de agent vede, preia doar ce e aprobat și raportează; nu poate aproba. Linkurile video conțin un cod imposibil de ghicit, dar oricine are linkul vede videoul (rețelele au nevoie de asta).
 
-Curățenie zilnică: publicatele se șterg din cloud după 30 de zile, respinsele după 7. Copia pregătită rămâne în `regizor/videouri/` pe laptop.
+Cloudul e și arhivă: varianta finală a videourilor publicate rămâne până o șterge Marian de pe telefon. Curățenia zilnică scoate doar randarea brută a celor publicate (după 7 zile), respinsele (după 7 zile) și urcările neterminate. O a doua copie stă în `regizor/videouri/` pe laptop: nu o șterge.
 
 ## Instalare (o face agentul de pe laptop)
 
