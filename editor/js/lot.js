@@ -165,7 +165,7 @@ export async function refresh() {
   if (!cloudKey()) { cloud = []; cloudErr = ''; return ping(); }
   try { cloud = (await api('')).videos; cloudErr = ''; } catch (e) { cloudErr = e.status ? e.message : 'Nu ajung la cloud. Verifică internetul și adresa.'; }
   // filmarea se șterge de pe telefon abia când agentul a programat videoul
-  for (const it of [...items]) { const c = cloud.find(v => v.id === it.id); if (c && ['programat', 'publicat'].includes(c.stare)) await remove(it.id); }
+  for (const it of [...items]) { const c = cloud.find(v => v.id === it.id); if (c && ['programat', 'publicat', 'arhivat'].includes(c.stare)) await remove(it.id); }
   ping();
 }
 export async function decide(id, stare) { await api(`/${id}/stare`, { method: 'POST', json: { stare } }); await refresh(); }

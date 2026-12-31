@@ -2,11 +2,11 @@
 // Telefonul (PHONE_KEY) urcă și APROBĂ. Agentul (AGENT_KEY) vede, ia doar ce e aprobat și raportează programarea.
 // Agentul nu poate aproba: regula stă aici, nu în buna lui purtare.
 //
-// Stări: urca → de_verificat → aprobat → preluat → programat → publicat   (+ respins, eroare)
+// Stări: urca → de_verificat → aprobat → preluat → programat → publicat → arhivat (în Drive)   (+ respins, eroare)
 const PART = 10 * 1024 * 1024;
 const MOVES = {
   phone: { de_verificat: ['aprobat', 'respins'], aprobat: ['de_verificat', 'respins'], respins: ['de_verificat', 'aprobat'] },
-  agent: { aprobat: ['preluat'], preluat: ['programat', 'aprobat', 'eroare'], programat: ['programat', 'publicat', 'eroare'], eroare: ['preluat'] },
+  agent: { aprobat: ['preluat'], preluat: ['programat', 'aprobat', 'eroare'], programat: ['programat', 'publicat', 'eroare'], eroare: ['preluat'], publicat: ['publicat', 'arhivat'] },
 };
 const EXT = { 'video/mp4': 'mp4', 'video/webm': 'webm' };
 const DAY = 864e5;
@@ -45,6 +45,7 @@ function view(m, origin) {
   const { token, uploads, ...v } = m;
   if (m.files?.src) v.url = `${origin}/m/${fileKey(m, 'src').slice(6)}`;
   if (m.files?.final) v.final_url = `${origin}/m/${fileKey(m, 'final').slice(6)}`;
+  if (!v.url && v.final_url) v.url = v.final_url; // după arhivare rămâne doar varianta finală
   return v;
 }
 async function listKeys(env, prefix) {
@@ -157,6 +158,10 @@ async function api(req, env, url) {
     if (!(MOVES[who][m.stare] || []).includes(b.stare)) return fail(409, `Nu se poate din „${m.stare}” în „${str(b.stare, 20)}” (${who})`);
     // reluarea după eroare e permisă doar pentru ce a fost aprobat de om
     if (b.stare === 'preluat' && !m.aprobat_la) return fail(409, 'Videoul nu are aprobarea lui Marian');
+    if (b.stare === 'arhivat') {
+      if (!/^https:\/\/drive\.google\.com\/[\w\-/.?=&]+$/.test(b.arhiva || '') || +b.marime !== m.files.final) return fail(400, 'Copia din Drive nu e confirmată');
+      m.arhiva = b.arhiva;
+    }
     m.stare = b.stare;
     if (b.stare === 'aprobat' && who === 'phone') m.aprobat_la = new Date().toISOString();
     if (who === 'phone' && b.stare !== 'aprobat') delete m.aprobat_la;
@@ -169,14 +174,21 @@ async function api(req, env, url) {
   return fail(404, 'Nu există');
 }
 
-// Curățenie zilnică: fișierele publicate de peste 30 de zile și cele respinse de peste 7, ca să încapă în spațiul gratuit.
+// Curățenie zilnică. Un video stă în cloud până e postat și pleacă la prima curățenie după ce agentul a confirmat copia din Drive.
+// Cât timp nu e în Drive, NU se șterge singur: după 7 zile dispare doar dublura
+// (randarea brută), iar varianta finală rămâne în arhivă. Se șterg singure doar cele respinse și urcările rămase la jumătate.
 export async function cleanup(env, now = Date.now()) {
   let n = 0;
   for (const o of await listKeys(env, 'meta/')) {
     const m = await env.BUCKET.get(o.key).then(x => x && x.json());
     if (!m) continue;
     const age = now - Date.parse(m.updated);
-    if ((m.stare === 'publicat' && age > 30 * DAY) || (m.stare === 'respins' && age > 7 * DAY) || (m.stare === 'urca' && age > 2 * DAY)) {
+    if (m.stare === 'arhivat') {
+      if (age > DAY / 24 && (m.files.src || m.files.final)) { await removeFiles(env, m); m.files = {}; await store(env, m, o.etag); n++; }
+    } else if (m.stare === 'publicat' && age > 7 * DAY && m.files.src && m.files.final) {
+      await env.BUCKET.delete(fileKey(m, 'src')); delete m.files.src;
+      await store(env, m, o.etag); n++;
+    } else if ((m.stare === 'respins' && age > 7 * DAY) || (m.stare === 'urca' && age > 2 * DAY)) {
       await removeFiles(env, m); await env.BUCKET.delete(o.key); n++;
     }
   }

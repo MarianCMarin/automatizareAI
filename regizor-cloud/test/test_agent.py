@@ -38,5 +38,63 @@ class T(unittest.TestCase):
                 rc.plan(fisa, d, lambda t: tab, a)
 
 
+class Arhiva(unittest.TestCase):
+    def ruleaza(self, stricat=False, existent=False):
+        chemari, creat = [], []
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "v1" / "video.mp4"; f.parent.mkdir(); f.write_bytes(b"video")
+            md5 = rc.hashlib.md5(b"video").hexdigest()
+            g = {"id": "d", "webViewLink": "https://drive.google.com/file/d/d/view?usp=x", "md5Checksum": "rău" if stricat else md5}
+
+            class D:
+                def list(s, q, fields): return mock.Mock(execute=lambda: {"files": [g] if existent and "regizor" in q else []})
+                def create(s, body, fields, media_body=None):
+                    creat.append(body)
+                    return mock.Mock(execute=lambda: {"id": "dosar"}, next_chunk=lambda num_retries: (None, g))
+            v = {"id": "v1", "name": "n", "title": 'Ce: "faci"?', "created": "2027-01-02T00:00", "files": {"final": 5}, "final_url": "u"}
+            mod = mock.Mock(MediaFileUpload=mock.Mock())
+            with mock.patch.multiple(rc, LUCRU=Path(t), drive=D, reguli=lambda: {"dosar_drive": "R"}, api=lambda c: {"videos": [v]},
+                                     stare=lambda i, s, **k: chemari.append((s, k))), mock.patch.dict(sys.modules, {"googleapiclient": mock.Mock(), "googleapiclient.http": mod}):
+                rc.arhiveaza()
+        return chemari, creat
+
+    def test_alt_cont_refuzat(self):
+        sec, svc = mock.Mock(), mock.Mock()
+        sec.ia.return_value = "bun@x"
+        svc.about().get().execute.return_value = {"user": {"emailAddress": "Alt@x"}}
+        d = mock.Mock(build=lambda *a, **k: svc)
+        with mock.patch.object(rc, "_operare", lambda: (None, sec)), mock.patch.dict(sys.modules, {"googleapiclient": mock.Mock(), "googleapiclient.discovery": d}):
+            with self.assertRaises(rc.Eroare):
+                rc.drive()
+            sec.sterge.assert_called_once()
+            svc.about().get().execute.return_value = {"user": {"emailAddress": "BUN@x"}}
+            rc.drive()
+
+    def test_mutat(self):
+        c, creat = self.ruleaza()
+        self.assertEqual(c, [("arhivat", {"arhiva": "https://drive.google.com/file/d/d/view", "marime": 5})])
+        self.assertEqual(creat[1]["name"], "2027-01-02 Ce faci.mp4")
+
+    def test_copie_stricata_ramane_in_cloud(self):
+        self.assertEqual([x[0] for x in self.ruleaza(stricat=True)[0]], ["publicat"])
+
+    def test_nu_urca_de_doua_ori(self):
+        c, creat = self.ruleaza(existent=True)
+        self.assertEqual((c[0][0], len(creat)), ("arhivat", 1))
+
+
+class Transcriere(unittest.TestCase):
+    def test_video_urcat_direct(self):
+        for spus in ("Salut.", ""):
+            with tempfile.TemporaryDirectory() as t:
+                f = Path(t) / "transcriere.txt"
+                with mock.patch.object(rc.subprocess, "run", lambda *a, **k: f.write_text(spus, encoding="utf-8")):
+                    if spus:
+                        self.assertEqual(rc.transcrie(Path(t) / "v.mp4", f), spus)
+                    else:
+                        with self.assertRaises(rc.Eroare):
+                            rc.transcrie(Path(t) / "v.mp4", f)
+
+
 if __name__ == "__main__":
     unittest.main()
