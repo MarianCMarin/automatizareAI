@@ -32,6 +32,7 @@
       <h1>Dirijor AI <span style="font-weight:600;opacity:.75">Editare Video</span></h1>
       <p>Dă-mi videourile tale. Le montez eu: tai pauzele, pun ritm, subtitrări, titlu și muzică.</p>
       <button id="btnAutoStart" class="primary big">✨ Montează automat</button>
+      <button id="btnLotStart" class="ghost big">📦 Mai multe videouri odată</button>
       <button id="btnManualStart" class="ghost big">Editez eu</button>
     </div>
   </section>
@@ -57,6 +58,7 @@
 
   <nav id="tools">
     <button data-tool="auto"><i>✨</i>Auto</button>
+    <button data-tool="lot"><i>📦</i>Lot</button>
     <button data-tool="media"><i>＋</i>Media</button>
     <button data-tool="edit"><i>✂</i>Editare</button>
     <button data-tool="text"><i>T</i>Text</button>
@@ -82,6 +84,7 @@
 
 <input type="file" id="fileMedia" accept="video/*,image/*" multiple hidden>
 <input type="file" id="fileAuto" accept="video/*,image/*" multiple hidden>
+<input type="file" id="fileLot" accept="video/*" multiple hidden>
 <input type="file" id="fileOver" accept="video/*,image/*" multiple hidden>
 <input type="file" id="fileMusic" accept="audio/*,video/*" hidden>
 

@@ -1,0 +1,8 @@
+{
+  "cloud": "https://cloud.dirijorai.com",
+  "platforme": {
+    "Facebook": { "activ": true, "ore": ["09:00", "13:00", "18:00"] },
+    "TikTok": { "activ": false, "ore": ["12:00", "19:00"] },
+    "YouTube": { "activ": false, "ore": ["17:00"], "max_sec": 60 }
+  }
+}

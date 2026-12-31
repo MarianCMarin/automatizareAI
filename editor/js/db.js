@@ -31,6 +31,8 @@ async function tx(store, mode, fn) {
 
 export const db = {
   putMedia: (id, blob) => tx('media', 'readwrite', s => s.put(blob, id)).catch(() => {}),
+  // ca putMedia, dar spune dacă nu mai e loc pe telefon
+  putStrict: (id, blob) => tx('media', 'readwrite', s => s.put(blob, id)).catch(() => { throw new Error('Nu mai e loc pe telefon pentru acest video'); }),
   getMedia: id => tx('media', 'readonly', s => s.get(id)).catch(() => null),
   delMedia: id => tx('media', 'readwrite', s => s.delete(id)).catch(() => {}),
   allMediaKeys: () => tx('media', 'readonly', s => s.getAllKeys()).catch(() => []),
