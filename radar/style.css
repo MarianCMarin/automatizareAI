@@ -1,7 +1,7 @@
 :root {
   --bg:#070b14; --card:#0e1422; --card2:#121a2b; --line:#1f2a40; --txt:#e8eefc; --mut:#7d8aa6;
   --acc:#2ee59d; --gold:#f5b83d; --down:#ff4d5e;
-  --tiktok:#ff3b6b; --linkedin:#3b9cff; --fbbiz:#f5b83d; --fbpers:#8f7dff;
+  --tiktok:#ff3b6b; --linkedin:#3b9cff; --fbbiz:#f5b83d; --fbpers:#8f7dff; --clienti:#2ee59d;
 }
 [hidden] { display:none !important; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -25,13 +25,17 @@ p.lead { color:var(--mut); margin:0 4px 12px; font-size:13.5px; }
 .card ul { margin:6px 0 0; padding-left:18px; } .card li { margin:3px 0; font-size:13.5px; }
 .who { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; padding:4px 10px; border-radius:99px; background:#1b2438; color:var(--txt); }
 .who i { width:8px; height:8px; border-radius:50%; background:currentColor; }
-.net-tiktok { --c:var(--tiktok); } .net-linkedin { --c:var(--linkedin); } .net-fbbiz { --c:var(--fbbiz); } .net-fbpers { --c:var(--fbpers); }
+.net-tiktok { --c:var(--tiktok); } .net-linkedin { --c:var(--linkedin); } .net-fbbiz { --c:var(--fbbiz); } .net-fbpers { --c:var(--fbpers); } .net-clienti { --c:var(--clienti); }
+.tile.net-clienti { grid-column:1 / -1; }
 .hero[class*=net-] { border-color:var(--c); box-shadow:0 0 24px color-mix(in srgb, var(--c) 22%, transparent); }
 .tag { display:inline-block; font-size:11px; font-weight:800; letter-spacing:.03em; text-transform:uppercase; padding:3px 8px; border-radius:7px; background:#1b2438; color:var(--mut); }
 .tag.ajutor { background:rgba(46,229,157,.14); color:var(--acc); }
 .tag.grupuri { background:rgba(143,125,255,.16); color:#b3a8ff; }
 .tag.discutii { background:rgba(59,156,255,.16); color:#8cc4ff; }
 .tag.autori { background:rgba(245,184,61,.16); color:var(--gold); }
+.tag.video { background:rgba(46,229,157,.14); color:var(--acc); }
+.tag.automat { background:rgba(245,184,61,.16); color:var(--gold); }
+.tag.linkedin { background:rgba(59,156,255,.16); color:#8cc4ff; }
 .tag.hashtag { background:rgba(255,59,107,.16); color:#ff8aa6; }
 
 /* progres */

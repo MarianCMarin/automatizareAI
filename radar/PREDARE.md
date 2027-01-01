@@ -9,3 +9,10 @@ Aplicație de telefon (PWA): https://mariancmarin.github.io/automatizareAI/radar
 - Nu publică nimic și nu citește rețelele singură. Datele stau în localStorage pe telefon.
 - Fișiere: `js/data.js` (valorile de pornire și șabloanele de ciorne), `js/app.js` (interfața).
 - Radarul vechi (RADAR_DIRIJOR.cmd) rămâne pe laptop; legătura cu el nu e făcută încă.
+
+## Fila Clienți (2027-01-01)
+
+- A cincea filă: cereri de recomandare pentru ce vinde Marian, adică editare video și automatizări AI.
+- Căutări: postări Facebook recente („caut editor video”, „chatbot firmă” etc.), aceleași cereri pe LinkedIn și grupuri Facebook de antreprenori și creatori.
+- Tipuri noi de ciornă: „Cere editare video (client)” și „Cere automatizare AI (client)”. Aici ai voie să te oferi discret, pentru că omul a cerut o recomandare.
+- Căutarea continuă, singură, are nevoie de laptop (contul logat în browser). Din cloud nu se poate.

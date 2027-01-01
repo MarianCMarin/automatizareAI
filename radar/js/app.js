@@ -19,6 +19,7 @@ const net = id => {
   return { ...b, id, cont: o.cont || b.cont, tinta: o.tinta || b.tinta, cauta: { ...b.cauta, ...(o.cauta || {}) } };
 };
 const vocePrestabilita = id => id === 'fbbiz' ? 'business' : 'personal';
+const tipPrestabilit = (id, cat) => id === 'clienti' ? (cat === 'automat' ? 'cere_ai' : 'cere_video') : 'ajutor';
 const bifat = (id, cat, q) => !!(checks[today()] || {})[`${id}|${cat}|${q}`];
 function bifeaza(id, cat, q, v) {
   const t = today();
@@ -46,6 +47,7 @@ const ICON = {
   linkedin: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/></svg>',
   fbbiz: '<svg viewBox="0 0 24 24"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/></svg>',
   fbpers: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
+  clienti: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></svg>',
 };
 function renderNav() {
   $('#nav').innerHTML = ['azi', ...NET_ORDER].map(t =>
@@ -124,8 +126,10 @@ function viewNet(id) {
     <p class="note">Schimbi cuvintele, grupurile și autorii din Setări (rotița de sus).</p>`;
 }
 function descriereCautare(id, c, q) {
-  const n = NETS[id].nume;
+  const n = id === 'clienti' ? 'Facebook' : NETS[id].nume;
   if (c === 'hashtag') return `Clipurile de pe hashtagul #${q.replace(/^#/, '')}, pe ${n}`;
+  if (c === 'linkedin') return 'Postări LinkedIn din ultima săptămână, cele mai noi primele';
+  if (c === 'video' || c === 'automat') return 'Postări recente pe Facebook, inclusiv din grupurile în care ești membru';
   if (c === 'grupuri') return `Grupuri ${n} cu „${q}” în nume. Intri în cele active, apoi le verifici postările noi.`;
   if (c === 'autori') return /^https?:/.test(q) ? 'Profilul salvat: vezi dacă are o postare nouă' : `Caută „${q}” pe ${n}. Pune linkul exact din Setări ca să sari direct la profil.`;
   if (id === 'linkedin') return 'Postări din ultima săptămână, cele mai noi primele';
@@ -140,7 +144,7 @@ function formPostare(id) {
     <label class="f">Despre ce e, pe scurt (intră în ciornă)</label>
     <input type="text" id="pSubiect" placeholder="ex: cum să răspunzi la mesaje cu AI">
     <label class="f">Ce fel de postare e</label>
-    <select id="pTip">${Object.entries(TIPURI).map(([k, t]) => `<option value="${k}">${esc(t.nume)}</option>`).join('')}</select>
+    <select id="pTip">${Object.entries(TIPURI).map(([k, t]) => `<option value="${k}" ${k === tipPrestabilit(id) ? 'selected' : ''}>${esc(t.nume)}</option>`).join('')}</select>
     <button class="btn" data-add="${id}">Notează și scrie ciorna</button></div>`;
 }
 
@@ -237,7 +241,7 @@ document.addEventListener('click', e => {
     log.push(p); save('log', log);
     return seteazaCiorna({ net: d.add, postId: p.id, tip, subiect, voce: vocePrestabilita(d.add) });
   }
-  if ('ciornaNoua' in d) return seteazaCiorna({ net: tab, postId: null, tip: 'ajutor', subiect: '', voce: vocePrestabilita(tab) });
+  if ('ciornaNoua' in d) return seteazaCiorna({ net: tab, postId: null, tip: tipPrestabilit(tab), subiect: '', voce: vocePrestabilita(tab) });
   if (d.ciorna) { const p = log.find(x => x.id === d.ciorna); return seteazaCiorna({ net: p.net, postId: p.id, tip: p.tip, subiect: p.subiect, voce: vocePrestabilita(p.net) }); }
   if ('inchide' in d) { ciorna = null; return render(); }
   if (d.copy !== undefined) return copiaza(textCiorna(d.copy));
