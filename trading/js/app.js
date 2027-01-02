@@ -1225,7 +1225,7 @@ function paperTrack() {
       <table class="mini"><tr><td>Scădere de la vârf (oprire la −10%)</td><td>−${(a.maxDD * 100).toFixed(1)}%</td></tr>
       <tr><td>Semnale sărite: fără loc / cont oprit</td><td>${a.skipped.locuri} / ${a.skipped.oprit}</td></tr>
       <tr><td>Mărimea medie a poziției</td><td>${a.avgNotional ? a.avgNotional.toFixed(2) + ' USDT' : '–'}</td></tr>
-      <tr><td>Poziții sub ${C.MIN_ORDER} USDT (minim presupus pe exchange)</td><td>${a.belowMin}</td></tr></table>
+      <tr><td>Poziții sub minimul Pionex al monedei</td><td>${a.belowMin}</td></tr></table>
       <small class="muted">Doar rezultatul închis; pozițiile deschise nu sunt incluse. O poziție sub minimul exchange-ului nu s-ar putea face cu bani reali: pe hârtie o păstrez, ca să avem ce măsura, dar o număr separat.</small></div>
     <h3>Regula, pe toate semnalele</h3>
     <div class="card" style="padding:6px 10px"><table class="mini"><tr><th>Regulă</th><th>n</th><th>R medie</th><th>Deschise</th><th>Cont</th><th>Scădere</th></tr>${cmp}</table>
@@ -1241,7 +1241,7 @@ function paperTrack() {
     <h3>Poziții deschise · D100</h3>${openHtml || '<p class="muted">Nicio poziție deschisă.</p>'}
     <h3>Istoric · D100</h3>${log ? `<div class="card" style="padding:6px 10px"><table>${log}</table></div>` : '<p class="muted">Încă nimic închis.</p>'}
     <button class="btn ghost" data-act="paperexport">Exportă pista (CSV)</button>
-    <div class="note"><b>Reguli fixate la start.</b> LONG când o lumânare de 4h închide peste maximul ultimelor 100. Stop la 2×ATR20, ieșire când închide sub minimul ultimelor 20. Risc ${C.RISK * 100}% din cont pe tranzacție, maximum ${C.MAX_POS} poziții și ${C.MAX_RISK * 100}% risc în total, levier total cel mult x${C.MAX_LEV}. „Promițător” cere, toate deodată: minimum ${C.MIN_DAYS} de zile și ${C.MIN_TRADES} de tranzacții, medie pe plus, Monte Carlo tot peste zero, pe plus cu slippage stresat și fără cele mai bune 2 tranzacții.<br><b>Răbdare:</b> în testul istoric D100 LONG a făcut cam 8 tranzacții pe lună, deci 100 pot dura în jur de un an. Pragul nu se coboară.<br>Prețuri Binance spot, nu Pionex futures. Schimbările din Profil și „Șterge simularea” nu ating pista.</div>`;
+    <div class="note"><b>Reguli fixate la start.</b> LONG când o lumânare de 4h închide peste maximul ultimelor 100. Stop la 2×ATR20, ieșire când închide sub minimul ultimelor 20. Risc ${String(C.RISK * 100).replace(".", ",")}% din cont pe tranzacție, maximum ${C.MAX_POS} poziții și ${C.MAX_RISK * 100}% risc în total, levier total cel mult x${C.MAX_LEV}. „Promițător” cere, toate deodată: minimum ${C.MIN_DAYS} de zile și ${C.MIN_TRADES} de tranzacții, medie pe plus, Monte Carlo tot peste zero, pe plus cu slippage stresat și fără cele mai bune 2 tranzacții.<br><b>Răbdare:</b> în testul istoric D100 LONG a făcut cam 8 tranzacții pe lună, deci 100 pot dura în jur de un an. Pragul nu se coboară.<br>Prețuri Binance spot, nu Pionex futures. Schimbările din Profil și „Șterge simularea” nu ating pista.</div>`;
 }
 // ---------- ecranul principal: ce faci cu fiecare monedă ----------
 const futBal = () => S.settings.futBalance || Paper.CFG.BALANCE, futLev = () => S.settings.futLev === 5 ? 5 : 2;
@@ -1254,10 +1254,10 @@ function renderAzi() {
   const by = k => rows.filter(r => r.st.k === k), wait = now < C.START;
   const buy = ({ s, c, st }) => { const x = st.x, rf = (c.price - x.stop) / c.price;
     if (!(rf > 0)) return `<p class="todo">Prețul a ajuns deja la stop. <b>Nu intra.</b></p>`;
-    const q = Paper.size(bal, rf, L);
-    return `<div class="ep"><span>Preț acum<br><b>${fmt(c.price)}</b></span><span>Stop<br><b class="neg">${fmt(x.stop)}</b></span><span>Marja x${L}<br><b>${q.margin.toFixed(2)} USDT</b></span></div>
-      <p class="todo">${q.ok ? `Pe futures: LONG ${s} x${L}, marjă <b>${q.margin.toFixed(2)} USDT</b> (poziție de ${q.amount.toFixed(2)} USDT), stop la <b class="neg">${fmt(x.stop)}</b>. La stop pierzi cam <b>${q.loss.toFixed(2)} USDT</b>, plus costuri.`
-        : `<b>Doar pe hârtie:</b> poziția ar fi de ${q.amount.toFixed(2)} USDT, sub minimul de ordin (~${C.MIN_ORDER} USDT, presupus). Pentru semnalul ăsta ar trebui un sold de cel puțin <b>${Math.ceil(q.needBalance)} USDT</b>.`}${q.safe ? '' : ` <b class="neg">La x${L}, lichidarea e prea aproape de stop: alege un levier mai mic.</b>`} Valabil până la ${hm(x.openedAt + Paper.MS)}.</p>`; };
+    const q = Paper.size(bal, rf, L, s, c.price), qty = q.qty.toLocaleString('ro-RO', { maximumFractionDigits: 4 });
+    return `<div class="ep"><span>Preț acum<br><b>${fmt(c.price)}</b></span><span>Stop<br><b class="neg">${fmt(x.stop)}</b></span><span>Marja x${L}<br><b>${q.margin.toFixed(2).replace('.', ',')} USDT</b></span></div>
+      <p class="todo">${q.ok ? `Pe futures: LONG ${s} x${L}, marjă <b>${q.margin.toFixed(2).replace('.', ',')} USDT</b> (cantitate <b>${qty} ${s}</b>, adică ${q.amount.toFixed(2).replace('.', ',')} USDT), stop la <b class="neg">${fmt(x.stop)}</b>. La stop pierzi cam <b>${q.loss.toFixed(2).replace('.', ',')} USDT</b>, plus costuri.`
+        : `<b>Doar pe hârtie:</b> poziția ar fi de ${q.amount.toFixed(2).replace('.', ',')} USDT, sub minimul Pionex la ${s} (~${q.min.toFixed(2).replace('.', ',')} USDT). Pentru semnalul ăsta ar trebui un sold de cel puțin <b>${Math.ceil(q.needBalance)} USDT</b>.`}${q.safe ? '' : ` <b class="neg">La x${L}, lichidarea e prea aproape de stop: alege un levier mai mic.</b>`} Valabil până la ${hm(x.openedAt + Paper.MS)}.</p>`; };
   const card = r => { const { s, c, st } = r, x = st.x, u = x && c.price / x.entry - 1;
     const body = st.k === 'INTRA' ? buy(r)
       : st.k === 'TINE' ? `<div class="ep"><span>Intrare<br><b>${fmt(x.entry)}</b></span><span>Acum<br><b>${fmt(c.price)}</b></span><span>Pe marjă x${L}<br><b class="${u >= 0 ? 'pos' : 'neg'}">${pct(u * L)}</b></span></div>
@@ -1280,7 +1280,7 @@ function renderAzi() {
     <h3>Levier <small>schimbă marja, nu riscul</small></h3>
     <div class="seg">${[2, 5].map(v => `<button data-futlev="${v}" class="${v === L ? 'on' : ''}">x${v}</button>`).join('')}</div>
     <button class="btn ghost" data-act="futbal">Sold pentru calcul: ${bal} USDT · schimbă</button>
-    <p class="note">Regula pierde des câte puțin și câștigă rar mai mult; în test au fost și peste 20 de pierderi la rând. Încă nu e confirmată pe date noi. Risc ${C.RISK * 100}% din sold la fiecare intrare, la x2 și la x5. Pista măsoară contul cu levier total de cel mult x${C.MAX_LEV} și ${C.MAX_POS} poziții.</p>`;
+    <p class="note">Regula pierde des câte puțin și câștigă rar mai mult; în test au fost și peste 20 de pierderi la rând. Încă nu e confirmată pe date noi. Risc ${String(C.RISK * 100).replace(".", ",")}% din sold la fiecare intrare, la x2 și la x5. Pista măsoară contul cu levier total de cel mult x${C.MAX_LEV} și ${C.MAX_POS} poziții.</p>`;
 }
 
 function paperCsv() {
@@ -1592,7 +1592,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '25';
+var APP_VERSION = '26';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

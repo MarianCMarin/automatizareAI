@@ -22,7 +22,7 @@ for (const { id, n } of Pa.RULES) {
   ok(bad === 0 && opens > 50, 'live, cu lumânarea în curs, dă același rezultat ca recalcularea (fără privit în viitor)');
 }
 // contul
-const T = CFG.START, tr = (sym, a, b, net, riskFrac = 0.05, reason = 'ieșire de trend') => ({ sym, openedAt: T + a * MS, closedAt: T + b * MS, net, riskFrac, reason });
+const T = CFG.START, tr = (sym, a, b, net, riskFrac = 0.05, reason = 'ieșire de trend') => ({ sym, openedAt: T + a * MS, closedAt: T + b * MS, net, riskFrac, reason, entry: 50000 });
 let a = Pa.account([tr('BTC', 0, 5, 0.1)], [], ORD);
 ok(near(a.taken[0].notional, 0.15 / 0.05) && near(a.eq, 30 + 3 * 0.1) && a.belowMin === 1, 'risc 0,5% din 30 USDT = 0,15 USDT; ordin de 3 USDT, marcat sub minim');
 a = Pa.account([tr('SOL', 0, 5, 0), tr('ETH', 0, 5, 0), tr('BTC', 0, 5, 0)], [], ORD);
@@ -56,8 +56,12 @@ ok(Pa.status('BTC', op(129), w, nowW).k === 'INTRA' && Pa.status('BTC', op(128),
 ok(Pa.status('BTC', cl(125), w, nowW).k === 'IESI' && Pa.status('BTC', cl(120), w, nowW).k === 'ASTEAPTA', 'IEȘI se vede 24 de ore');
 const three = ORD.map(s => ({ sym: s, openedAt: T, riskFrac: 0.05 })), a3 = Pa.account([], three, ORD), a3c = Pa.account(three.map(x => ({ ...x, closedAt: T + MS, reason: 'stop', net: -0.055 })), [], ORD);
 ok([a3, a3c].every(z => three.map(x => Pa.inAccount(z, x)).join() === 'true,true,false'), 'trei semnale deodată: se anunță doar cele două luate de cont, la intrare și la ieșire');
-const q2 = Pa.size(30, 0.05, 2), q5 = Pa.size(30, 0.05, 5), qn = Pa.size(q2.needBalance, 0.05, 2);
+const q2 = Pa.size(30, 0.05, 2, 'ETH', 1500), q5 = Pa.size(30, 0.05, 5, 'ETH', 1500);
 ok(near(q2.amount, 3) && near(q5.amount, 3) && near(q2.loss, 0.15) && near(q5.loss, 0.15) && near(q2.margin, 1.5) && near(q5.margin, 0.6), 'levierul schimbă marja, nu pierderea la stop');
-ok(!q2.ok && qn.ok && near(Pa.size(1000, 0.001, 2).amount, 1000), `la 30 USDT poziția e sub minim; e nevoie de ~${Math.ceil(q2.needBalance)} USDT la stop de 5%`);
-ok(Pa.size(100, 0.15, 5).safe === true && Pa.size(100, 0.17, 5).safe === false && Pa.size(100, 0.17, 2).safe, 'avertizează când stopul e prea aproape de lichidare');
+const qb = Pa.size(30, 0.05, 2, 'BTC', 47000), qn = Pa.size(qb.needBalance, 0.05, 2, 'BTC', 47000);
+ok(q2.ok && near(q2.qty, 0.002) && !qb.ok && near(qb.min, 4.7) && near(qb.needBalance, 47) && qn.ok && near(qn.qty, 0.0001), 'la 30 USDT și stop de 5%: ETH se poate (0,002), BTC nu (minim 4,7 USDT, deci sold de 47)');
+ok(near(Pa.minOrder('ETH', 800), 1.6) && near(Pa.minOrder('DOGE', 0.1), 1) && near(Pa.minOrder('ADA', 0.3), 1.2), 'minimul: și 1 USDT, și cantitate întreagă de pași');
+const qr = Pa.size(30, 0.04, 2, 'ETH', 1500);
+ok(near(qr.qty, 0.002) && near(qr.amount, 3) && qr.loss <= 0.15 && near(Pa.size(1000, 0.001, 2, 'ETH', 1000).amount, 1000), 'cantitatea se rotunjește în jos, deci riscul nu crește');
+ok(Pa.size(100, 0.15, 5, 'ETH', 1500).safe === true && Pa.size(100, 0.17, 5, 'ETH', 1500).safe === false && Pa.size(100, 0.17, 2, 'ETH', 1500).safe, 'avertizează când stopul e prea aproape de lichidare');
 console.log(fails ? `${fails} FAIL` : 'ALL OK'); process.exitCode = fails ? 1 : 0;
