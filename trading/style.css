@@ -171,3 +171,20 @@ table.mini td, table.mini th { padding:5px 2px; border-bottom:1px solid var(--li
 .lbl-long { color:var(--up); border-color:var(--up); } .lbl-short { color:var(--down); border-color:var(--down); }
 .lbl-wait { color:var(--mut); } .lbl-invalid, .lbl-data { color:var(--gold); border-color:var(--gold); }
 .exp { color:var(--gold); border:1px solid var(--gold); border-radius:8px; padding:1px 6px; font-size:11px; font-weight:800; }
+
+/* v27: poziția mea și secțiunile pliate */
+.my { border:1.5px solid var(--line); border-radius:22px; padding:16px; margin-bottom:12px; background:linear-gradient(160deg,#13203a,#0c1322); }
+.my.plus { border-color:rgba(46,229,157,.6); } .my.minus { border-color:rgba(255,77,94,.6); }
+.my .mh { display:flex; justify-content:space-between; align-items:baseline; gap:8px; } .my .mh b { font-size:19px; } .my .mh span { color:var(--mut); font-size:13px; }
+.my .big { font-size:38px; font-weight:800; line-height:1.15; margin:8px 0 2px; font-variant-numeric:tabular-nums; }
+.my .say { font-size:16px; } .my .say.warn { color:var(--gold); font-weight:700; }
+.bar2 { position:relative; height:10px; border-radius:99px; margin:18px 4px 12px; background:linear-gradient(90deg,var(--down),#3a4560 50%,var(--up)); }
+.bar2 i { position:absolute; top:-5px; width:20px; height:20px; margin-left:-10px; border-radius:50%; background:#fff; border:3px solid var(--bg); }
+.my .ends { display:grid; grid-template-columns:1fr 1fr 1fr; margin:12px 0; font-size:13px; color:var(--mut); }
+.my .ends span:nth-child(2) { text-align:center; } .my .ends span:nth-child(3) { text-align:right; }
+.my .ends b { display:block; font-size:17px; color:var(--txt); } .my .ends b.up { color:var(--up); } .my .ends b.down { color:var(--down); } .my .ends small { display:block; }
+.my .mb { display:flex; gap:8px; margin-bottom:10px; } .my .mb button { flex:1; min-height:46px; background:transparent; color:var(--txt); border:1px solid var(--line); border-radius:12px; font:inherit; font-weight:600; }
+#mineForm input, #mineForm select { width:100%; background:var(--bg); color:var(--txt); border:1px solid var(--line); border-radius:12px; padding:12px; font:inherit; font-size:17px; }
+#mineForm .btn { margin-top:10px; } #mineForm .seg { margin:0; } #mineForm .seg button { min-height:42px; }
+details.more { border-top:1px solid var(--line); margin-top:12px; } details.more > summary { cursor:pointer; padding:14px 4px; color:var(--mut); font-weight:600; }
+details.more > .btn { margin-bottom:8px; }

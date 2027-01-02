@@ -1,11 +1,11 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v25**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v27**.
 
 ## Ce face aplicația
-- **Ecranul principal (Azi):** INTRĂ LONG, ȚINE, IEȘI sau AȘTEAPTĂ pentru 9 monede, pe futures cu levier x2 sau x5, după regula Donchian 100 pe 4h, doar LONG. Totul e pe hârtie; vezi v23 mai jos.
-- **Rezultate:** pista pe hârtie, pornită la 31.12.2026, 00:00 UTC.
-- **Avansat:** semnalele vechi v5 (Long și Short), Rapid, busola și testele. Notificările lor sunt oprite implicit.
+- **Acasă:** sus, poziția reală a lui Marian din Pionex, trecută de mână (`js/mine.js`); sub ea, semnalul aplicației (INTRĂ LONG, ȚINE, IEȘI sau AȘTEAPTĂ) pentru 9 monede, după regula Donchian 100 pe 4h, doar LONG, pe hârtie.
+- **Grafic:** cu intrarea, stopul și ținta poziției reale.
+- **Setări:** notificările. Rezultatele pe hârtie, semnalele vechi v5, Rapid și testele sunt sub „Pentru detalii”.
 - **Regulile vechi (pilot v5), doar în Avansat:**
   - trend după EMA200;
   - RSI14 care trece prin 40/60, confirmat de MACD;
@@ -114,7 +114,7 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
 
    **Tot în v23, ecranul final** (Marian: fără alte teste și variante, aplicația trebuie folosită):
    - **Azi** arată doar regula D100 LONG, pe **futures cu levier**: INTRĂ LONG, ȚINE, IEȘI sau AȘTEAPTĂ, cu marja, stopul și pierderea la stop;
-   - levierul (x2 sau x5) schimbă marja, nu riscul. La 30 USDT, poziția e de obicei sub minimul de ordin presupus (5 USDT), iar ecranul spune ce sold ar trebui;
+   - levierul (x2 sau x5) schimbă marja, nu riscul. La 30 USDT, poziția poate fi sub minimul de ordin al monedei (vezi v26), iar ecranul spune ce sold ar trebui;
    - **Rezultate** e pista pe hârtie; semnalele v5, Rapid și testele sunt în **Avansat**, iar notificările lor sunt oprite implicit;
    - Marian vrea futures cu levier, nu spot.
 
@@ -122,7 +122,17 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
 
    **v25 (doar texte):** prețurile au toate format românesc (468,900, nu 468.900), stopul la SHORT „coboară după preț”, iar pozițiile v5 din Avansat sunt marcate ca experiment, nu ca „Ce faci acum”.
 
-   **Primele semnale reale** (31.12.2026, captura lui Marian, v24): BTC și ETH intrate, BNB fără loc în cont. Procentele de pe ecran se verifică.
+   **v26 (regula e neschimbată):** minimul de ordin nu mai e presupus (5 USDT), ci cel real din Pionex, pe fiecare monedă (BTC 0,0001, adică ~5 USDT; ETH 0,001, adică ~1,5 USDT). Cardul INTRĂ LONG arată și cantitatea de scris în Pionex, rotunjită în jos.
+
+   **v27 (cererea lui Marian, 02.01.2027: „nu înțeleg nimic, e prea complicată” și „vreau să văd live poziția mea”):**
+   - meniul are 3 butoane: Acasă, Grafic, Setări. Ecranele tehnice nu s-au șters, sunt sub „Pentru detalii”;
+   - poziția reală se trece o dată (intrare, marjă, levier, SL, TP) și e urmărită la 5 secunde. E salvată doar pe telefon, separat de simulare;
+   - fără cheie API: aplicația nu vede contul și nu știe singură când s-a închis poziția. Când prețul atinge SL sau TP, spune să verifice în Pionex;
+   - Pionex nu permite citirea prețurilor din browser (fără CORS), deci prețul vine de la Binance Futures, cu rezervă Binance spot.
+
+   **Primele semnale reale** (31.12.2026, captura lui Marian, v24): BTC și ETH intrate, BNB fără loc în cont. Procentele de pe ecran se verifică. Toate trei au atins stopul în lumânarea 16:00–20:00 UTC din aceeași zi (circa −1,05 R fiecare); contul pe hârtie: 30 → 29,69 USDT.
+
+   **Verificare pe date reale** (02.01.2027, lumânări Binance): aplicația rulată în browser și un calcul independent dau aceleași intrări, ieșiri, praguri și rezultate la toate cele 9 monede. Funding-ul a fost cel presupus, fiindcă `fapi.binance.com` refuză mediul cloud.
 5. **Etichete și Rapid.** ✅ Făcută în v18:
    - SETUP LONG/SHORT, AȘTEAPTĂ, SETUP INVALIDAT și DATE INSUFICIENTE în Azi, Semnale și notificări;
    - setup-ul nu mai e formulat ca recomandare;
@@ -141,13 +151,14 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
   - `js/walkforward.js`: testul walk-forward;
   - `js/strategies.js`: strategiile noi testate (Donchian, squeeze, funding extrem);
   - `js/paper.js`: pista pe hârtie Donchian 4h;
+  - `js/mine.js`: poziția reală trecută de mână;
   - `js/app.js`: interfața;
   - `SIMULARE.md`: formulele.
-- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js`, `node trading/tests/walkforward.test.js`, `node trading/tests/strategies.test.js` și `node trading/tests/paper.test.js`.
+- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js`, `node trading/tests/walkforward.test.js`, `node trading/tests/strategies.test.js`, `node trading/tests/paper.test.js` și `node trading/tests/mine.test.js`.
 - **Versiune nouă:** se schimbă numărul în patru locuri:
   - `version.txt`;
   - `?v=N` în `index.html`;
   - `pilot-crypto-vN` în `sw.js`;
   - `APP_VERSION` în `app.js`.
-- **Rețea:** mediul cloud nu ajunge la Pionex și Binance, deci testele folosesc date simulate.
+- **Rețea:** din 02.01.2027, mediul cloud citește prețurile de la `data-api.binance.vision` și `api.pionex.com`. `fapi.binance.com` (funding) refuză locația. Testele din `tests/` folosesc tot date simulate.
 - **Comunicare:** Marian scrie în română și vrea răspunsuri scurte și pe înțeles.

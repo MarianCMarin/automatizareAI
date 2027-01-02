@@ -393,14 +393,14 @@ setInterval(tickCountdown, 1000);
 const ADV = ['semnale', 'piata', 'auto'];
 let tab = 'azi', advTab = 'semnale', sigSym = 'BTC', sigTid = 'h1', autoTid = 'h1';
 function render() {
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === (ADV.includes(tab) ? 'avansat' : tab)));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === (ADV.includes(tab) || tab === 'rezultate' ? 'profil' : tab)));
   $('#advSeg').hidden = !ADV.includes(tab);
   document.querySelectorAll('#advSeg button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== tab);
   $('#status').innerHTML = lastError
     ? `<span class="down">Fără date</span><br>${esc(lastError).slice(0, 40)}`
     : lastUpdate ? `<span class="live">Live</span> · ${esc(source)}<br>${new Date(lastUpdate).toLocaleTimeString('ro-RO')} · v${APP_VERSION}` : 'Se încarcă…';
-  if (tab === 'azi') renderAzi();
+  if (tab === 'azi') { renderMine(); renderAzi(); }
   if (tab === 'piata') { renderPiata(); tickCountdown(); }
   if (tab === 'rezultate') $('#rezultate').innerHTML = paperTrack();
   if (tab === 'semnale') renderSemnale();
@@ -1225,7 +1225,7 @@ function paperTrack() {
       <table class="mini"><tr><td>Scădere de la vârf (oprire la −10%)</td><td>−${(a.maxDD * 100).toFixed(1)}%</td></tr>
       <tr><td>Semnale sărite: fără loc / cont oprit</td><td>${a.skipped.locuri} / ${a.skipped.oprit}</td></tr>
       <tr><td>Mărimea medie a poziției</td><td>${a.avgNotional ? a.avgNotional.toFixed(2) + ' USDT' : '–'}</td></tr>
-      <tr><td>Poziții sub ${C.MIN_ORDER} USDT (minim presupus pe exchange)</td><td>${a.belowMin}</td></tr></table>
+      <tr><td>Poziții sub minimul Pionex al monedei</td><td>${a.belowMin}</td></tr></table>
       <small class="muted">Doar rezultatul închis; pozițiile deschise nu sunt incluse. O poziție sub minimul exchange-ului nu s-ar putea face cu bani reali: pe hârtie o păstrez, ca să avem ce măsura, dar o număr separat.</small></div>
     <h3>Regula, pe toate semnalele</h3>
     <div class="card" style="padding:6px 10px"><table class="mini"><tr><th>Regulă</th><th>n</th><th>R medie</th><th>Deschise</th><th>Cont</th><th>Scădere</th></tr>${cmp}</table>
@@ -1241,23 +1241,128 @@ function paperTrack() {
     <h3>Poziții deschise · D100</h3>${openHtml || '<p class="muted">Nicio poziție deschisă.</p>'}
     <h3>Istoric · D100</h3>${log ? `<div class="card" style="padding:6px 10px"><table>${log}</table></div>` : '<p class="muted">Încă nimic închis.</p>'}
     <button class="btn ghost" data-act="paperexport">Exportă pista (CSV)</button>
-    <div class="note"><b>Reguli fixate la start.</b> LONG când o lumânare de 4h închide peste maximul ultimelor 100. Stop la 2×ATR20, ieșire când închide sub minimul ultimelor 20. Risc ${C.RISK * 100}% din cont pe tranzacție, maximum ${C.MAX_POS} poziții și ${C.MAX_RISK * 100}% risc în total, levier total cel mult x${C.MAX_LEV}. „Promițător” cere, toate deodată: minimum ${C.MIN_DAYS} de zile și ${C.MIN_TRADES} de tranzacții, medie pe plus, Monte Carlo tot peste zero, pe plus cu slippage stresat și fără cele mai bune 2 tranzacții.<br><b>Răbdare:</b> în testul istoric D100 LONG a făcut cam 8 tranzacții pe lună, deci 100 pot dura în jur de un an. Pragul nu se coboară.<br>Prețuri Binance spot, nu Pionex futures. Schimbările din Profil și „Șterge simularea” nu ating pista.</div>`;
+    <div class="note"><b>Reguli fixate la start.</b> LONG când o lumânare de 4h închide peste maximul ultimelor 100. Stop la 2×ATR20, ieșire când închide sub minimul ultimelor 20. Risc ${String(C.RISK * 100).replace(".", ",")}% din cont pe tranzacție, maximum ${C.MAX_POS} poziții și ${C.MAX_RISK * 100}% risc în total, levier total cel mult x${C.MAX_LEV}. „Promițător” cere, toate deodată: minimum ${C.MIN_DAYS} de zile și ${C.MIN_TRADES} de tranzacții, medie pe plus, Monte Carlo tot peste zero, pe plus cu slippage stresat și fără cele mai bune 2 tranzacții.<br><b>Răbdare:</b> în testul istoric D100 LONG a făcut cam 8 tranzacții pe lună, deci 100 pot dura în jur de un an. Pragul nu se coboară.<br>Prețuri Binance spot, nu Pionex futures. Schimbările din Profil și „Șterge simularea” nu ating pista.</div>`;
 }
+// ---------- poziția mea reală din Pionex, trecută de mână (mine.js) ----------
+// Separată de simulare: „Șterge simularea” nu o atinge. Fără cheie API, aplicația nu vede contul, deci nu știe singură când s-a închis.
+const MINE_KEY = 'crypto-ai-mine';
+let mine = (() => { try { const x = JSON.parse(localStorage.getItem(MINE_KEY)); if (Array.isArray(x)) return x; } catch (e) {} return []; })();
+const saveMine = () => { try { localStorage.setItem(MINE_KEY, JSON.stringify(mine)); } catch (e) {} };
+const minePx = {}; // simbol -> { price, at, src }
+let mineBusy = false, mineEdit = null;
+const openD = {}; // ce secțiuni pliate a deschis, ca să nu se închidă la fiecare actualizare
+const more = (k, title, html) => `<details class="more" data-k="${k}"${openD[k] ? ' open' : ''}><summary>${title}</summary>${html}</details>`;
+document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.k; if (k) openD[k] = e.target.open; }, true);
+const usd2 = x => `${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(2).replace('.', ',')} USDT`;
+// Binance Futures e cel mai aproape de futures din Pionex (Pionex nu poate fi citit din browser). Rezervă: prețurile aplicației.
+async function mineBars(sym, iv, n) {
+  try {
+    const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}USDT&interval=${iv}&limit=${n}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    const rows = (await r.json()).map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4] }));
+    if (!rows.length) throw new Error('gol');
+    rows.src = 'Binance Futures'; return rows;
+  } catch (e) { return klines(sym, iv, n); }
+}
+async function mineTick() {
+  if (mineBusy || !mine.length) return;
+  mineBusy = true;
+  const now = Date.now();
+  for (const sym of new Set(mine.map(p => p.sym))) {
+    try {
+      const mins = Math.ceil((now - Math.min(...mine.filter(p => p.sym === sym).map(p => p.from))) / 60000) + 2;
+      const rows = mins <= 900 ? await mineBars(sym, '1m', Math.max(2, mins)) : await mineBars(sym, '1h', Math.min(1000, Math.ceil(mins / 60) + 1));
+      const price = rows[rows.length - 1].close; minePx[sym] = { price, at: Date.now(), src: rows.src };
+      for (const p of mine.filter(x => x.sym === sym && !x.hit)) {
+        // Lumânarea în curs rămâne de verificat și data viitoare.
+        const hit = Mine.firstHit(p, rows, mins <= 900 ? 60000 : HOUR), st = Mine.calc(p, price).state;
+        if (hit || st === 'sl' || st === 'tp') {
+          p.hit = hit || { k: st, at: now };
+          notify(p.hit.k === 'sl' ? `${p.sym}: prețul a atins STOPUL` : `${p.sym}: prețul a atins ȚINTA`, 'Verifică în Pionex dacă poziția s-a închis și anulează ordinele rămase.');
+        } else {
+          if (st === 'near' && !p.warned) { p.warned = true; notify(`${p.sym}: aproape de stop`, `Preț ${fmt(price)}, stop ${fmt(p.sl)}.`); }
+          if (st === 'plus') p.warned = false;
+          p.from = Math.max(p.from, rows[rows.length - 1].time);
+        }
+      }
+    } catch (e) { /* păstrez ultimul preț; cardul arată că e vechi */ }
+  }
+  saveMine(); mineBusy = false;
+  if (tab === 'azi') renderMine();
+}
+const MINE_TXT = { plus: 'Ești pe plus.', minus: 'Ești pe minus, dar stopul nu e atins.', near: 'Aproape de stop. Nu muta stopul mai departe.', nosl: 'Nu ai trecut niciun stop. Pune unul în Pionex acum.', sl: 'Prețul a atins stopul.', tp: 'Prețul a atins ținta.' };
+function mineCard(p) {
+  const q = minePx[p.sym], head = `<div class="mh"><b>${p.side} ${p.sym}</b><span>x${p.lev} · ${String(p.margin).replace('.', ',')} USDT puși</span></div>`;
+  const acts = `<div class="mb"><button data-mine="edit:${p.id}">Modifică</button><button data-mine="close:${p.id}">Am închis-o</button></div>`;
+  if (!q) return `<div class="my">${head}<p class="muted">Citesc prețul…</p>${acts}</div>`;
+  const c = Mine.calc(p, q.price), old = Date.now() - q.at > 60000, done = c.state === 'sl' || c.state === 'tp';
+  const warn = ['near', 'nosl', 'sl'].includes(c.state);
+  return `<div class="my ${c.pnl >= 0 ? 'plus' : 'minus'}">${head}
+    <div class="big ${c.pnl >= 0 ? 'up' : 'down'}">${usd2(c.pnl)}</div>
+    <div class="say ${warn ? 'warn' : ''}">${MINE_TXT[c.state]}${done ? ` (${time(p.hit ? p.hit.at : q.at)}) Verifică în Pionex dacă s-a închis și anulează ordinele rămase.` : ''}</div>
+    ${c.pos != null && !done ? `<div class="bar2"><i style="left:${(c.pos * 100).toFixed(1)}%"></i></div>` : ''}
+    <div class="ends"><span>Stop<b class="down">${p.sl ? fmt(p.sl) : 'lipsă'}</b>${p.sl ? `<small>${usd2(c.slPnl)}</small>` : ''}</span><span>Preț acum<b>${fmt(q.price)}</b><small>intrare ${fmt(p.entry)}</small></span><span>Țintă<b class="up">${p.tp ? fmt(p.tp) : 'fără'}</b>${p.tp ? `<small>${usd2(c.tpPnl)}</small>` : ''}</span></div>
+    ${acts}<small class="muted">${old ? '<b class="down">Preț vechi, reîncerc.</b> ' : ''}${esc(q.src)}, ${new Date(q.at).toLocaleTimeString('ro-RO')}. Fără comisioane; suma exactă e în Pionex.</small></div>`;
+}
+function renderMine() {
+  $('#mine').innerHTML = `<h3 style="margin-top:4px">Poziția mea din Pionex</h3>${mine.map(mineCard).join('')}
+    ${mineEdit ? '' : `<button class="btn ${mine.length ? 'ghost' : ''}" data-mine="add">+ Adaugă ${mine.length ? 'altă poziție' : 'poziția din Pionex'}</button>`}`;
+}
+function mineFormShow(p) {
+  mineEdit = p ? p.id : 'nou';
+  const v = x => x == null ? '' : String(x).replace('.', ','), cur = p || { sym: 'ETH', side: 'SHORT', lev: 5 };
+  const inp = (id, label, val, hint) => `<label class="f" for="${id}">${label}</label><input id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${v(val)}"><small class="muted">${hint}</small>`;
+  const seg = (k, opts, on) => `<div class="seg" data-seg="${k}">${opts.map(([a, b]) => `<button type="button" data-val="${a}" class="${String(a) === String(on) ? 'on' : ''}">${b}</button>`).join('')}</div>`;
+  $('#mineForm').innerHTML = `<div class="card"><b>${p ? 'Modifică poziția' : 'Copiază din Pionex'}</b>
+    <label class="f" for="mSym">Moneda</label><select id="mSym">${SYMBOLS.map(s => `<option${s === cur.sym ? ' selected' : ''}>${s}</option>`).join('')}</select>
+    <label class="f">Direcția</label>${seg('side', [['SHORT', 'SHORT'], ['LONG', 'LONG']], cur.side)}
+    <label class="f">Levier</label>${seg('lev', [1, 2, 3, 4, 5].map(x => [x, 'x' + x]), cur.lev)}
+    ${inp('mEntry', 'Preț de intrare', cur.entry, 'În Pionex: prețul mediu de intrare al poziției.')}
+    ${inp('mMargin', 'Câți USDT ai pus', cur.margin, 'În Pionex: marja poziției.')}
+    ${inp('mSl', 'Stop (SL)', cur.sl, 'Unde se închide pe minus.')}
+    ${inp('mTp', 'Țintă (TP)', cur.tp, 'Unde se închide pe plus. Poți lăsa gol.')}
+    <p id="mErr" class="down" role="alert"></p>
+    <button class="btn" data-mine="save">Salvează</button><button class="btn ghost" data-mine="cancel">Renunță</button></div>`;
+  $('#mineForm').hidden = false; renderMine(); $('#mineForm').scrollIntoView({ block: 'start' });
+}
+function mineFormHide() { mineEdit = null; $('#mineForm').hidden = true; $('#mineForm').innerHTML = ''; renderMine(); window.scrollTo(0, 0); }
+async function mineAct(cmd) {
+  const [a, id] = cmd.split(':'), p = mine.find(x => String(x.id) === id);
+  if (a === 'add') return mineFormShow(null);
+  if (a === 'edit' && p) return mineFormShow(p);
+  if (a === 'cancel') return mineFormHide();
+  if (a === 'close' && p) { if (confirm(`Ai închis ${p.side} ${p.sym} în Pionex? O scot de pe ecran. Aplicația nu închide nimic în Pionex.`)) { mine = mine.filter(x => x !== p); saveMine(); mineEdit ? mineFormHide() : renderMine(); } return; }
+  if (a !== 'save') return;
+  const sel = k => $(`#mineForm [data-seg="${k}"] .on`).dataset.val, sym = $('#mSym').value;
+  let ref = null;
+  try { const rows = await mineBars(sym, '1m', 2); ref = rows[rows.length - 1].close; minePx[sym] = { price: ref, at: Date.now(), src: rows.src }; } catch (e) {}
+  if (!mineEdit) return; // a renunțat între timp
+  const num1 = (q, r) => Mine.parseNum($(q).value, r), entry = num1('#mEntry', ref), was = mine.find(x => x.id === mineEdit);
+  const n = { id: was ? was.id : Date.now(), sym, side: sel('side'), lev: +sel('lev'), entry, margin: num1('#mMargin'), sl: num1('#mSl', ref || entry) || null, tp: num1('#mTp', ref || entry) || null };
+  const err = Mine.check(n, ref);
+  if (err) { $('#mErr').textContent = err; return; }
+  n.from = n.added = Math.ceil(Date.now() / 60000) * 60000; // atingerile se caută doar de acum înainte
+  mine = was ? mine.map(x => x === was ? n : x) : mine.concat(n);
+  saveMine(); mineFormHide(); mineTick();
+}
+let mineAt = 0;
+setInterval(() => { if (document.hidden && Date.now() - mineAt < 55000) return; mineAt = Date.now(); mineTick(); }, 5000);
+
 // ---------- ecranul principal: ce faci cu fiecare monedă ----------
 const futBal = () => S.settings.futBalance || Paper.CFG.BALANCE, futLev = () => S.settings.futLev === 5 ? 5 : 2;
 const ACT = { INTRA: 'INTRĂ LONG', TINE: 'ȚINE', IESI: 'IEȘI', ASTEAPTA: 'AȘTEAPTĂ', DATE: 'DATE INSUFICIENTE' };
 function renderAzi() {
   const now = Date.now(), C = Paper.CFG, d = paperData('D100'), a = d.acc, bal = futBal(), L = futLev();
   const got = SYMBOLS.filter(s => paper.coins[s]);
-  if (!got.length) { $('#azi').innerHTML = `<p class="muted">${paperErr.length ? 'Nu am putut citi prețurile. Reîncerc singur.' : 'Se încarcă prețurile…'}</p>`; return; }
+  if (!got.length) { $('#aziDyn').innerHTML = `<p class="muted">${paperErr.length ? 'Nu am putut citi prețurile. Reîncerc singur.' : 'Se încarcă prețurile…'}</p>`; return; }
   const rows = SYMBOLS.map(s => ({ s, c: paper.coins[s], st: Paper.status(s, a, paper.coins[s] && paper.coins[s].watch, now) }));
   const by = k => rows.filter(r => r.st.k === k), wait = now < C.START;
   const buy = ({ s, c, st }) => { const x = st.x, rf = (c.price - x.stop) / c.price;
     if (!(rf > 0)) return `<p class="todo">Prețul a ajuns deja la stop. <b>Nu intra.</b></p>`;
-    const q = Paper.size(bal, rf, L);
-    return `<div class="ep"><span>Preț acum<br><b>${fmt(c.price)}</b></span><span>Stop<br><b class="neg">${fmt(x.stop)}</b></span><span>Marja x${L}<br><b>${q.margin.toFixed(2)} USDT</b></span></div>
-      <p class="todo">${q.ok ? `Pe futures: LONG ${s} x${L}, marjă <b>${q.margin.toFixed(2)} USDT</b> (poziție de ${q.amount.toFixed(2)} USDT), stop la <b class="neg">${fmt(x.stop)}</b>. La stop pierzi cam <b>${q.loss.toFixed(2)} USDT</b>, plus costuri.`
-        : `<b>Doar pe hârtie:</b> poziția ar fi de ${q.amount.toFixed(2)} USDT, sub minimul de ordin (~${C.MIN_ORDER} USDT, presupus). Pentru semnalul ăsta ar trebui un sold de cel puțin <b>${Math.ceil(q.needBalance)} USDT</b>.`}${q.safe ? '' : ` <b class="neg">La x${L}, lichidarea e prea aproape de stop: alege un levier mai mic.</b>`} Valabil până la ${hm(x.openedAt + Paper.MS)}.</p>`; };
+    const q = Paper.size(bal, rf, L, s, c.price), qty = q.qty.toLocaleString('ro-RO', { maximumFractionDigits: 4 });
+    return `<div class="ep"><span>Preț acum<br><b>${fmt(c.price)}</b></span><span>Stop<br><b class="neg">${fmt(x.stop)}</b></span><span>Marja x${L}<br><b>${q.margin.toFixed(2).replace('.', ',')} USDT</b></span></div>
+      <p class="todo">${q.ok ? `Pe futures: LONG ${s} x${L}, marjă <b>${q.margin.toFixed(2).replace('.', ',')} USDT</b> (cantitate <b>${qty} ${s}</b>, adică ${q.amount.toFixed(2).replace('.', ',')} USDT), stop la <b class="neg">${fmt(x.stop)}</b>. La stop pierzi cam <b>${q.loss.toFixed(2).replace('.', ',')} USDT</b>, plus costuri.`
+        : `<b>Doar pe hârtie:</b> poziția ar fi de ${q.amount.toFixed(2).replace('.', ',')} USDT, sub minimul Pionex la ${s} (~${q.min.toFixed(2).replace('.', ',')} USDT). Pentru semnalul ăsta ar trebui un sold de cel puțin <b>${Math.ceil(q.needBalance)} USDT</b>.`}${q.safe ? '' : ` <b class="neg">La x${L}, lichidarea e prea aproape de stop: alege un levier mai mic.</b>`} Valabil până la ${hm(x.openedAt + Paper.MS)}.</p>`; };
   const card = r => { const { s, c, st } = r, x = st.x, u = x && c.price / x.entry - 1;
     const body = st.k === 'INTRA' ? buy(r)
       : st.k === 'TINE' ? `<div class="ep"><span>Intrare<br><b>${fmt(x.entry)}</b></span><span>Acum<br><b>${fmt(c.price)}</b></span><span>Pe marjă x${L}<br><b class="${u >= 0 ? 'pos' : 'neg'}">${pct(u * L)}</b></span></div>
@@ -1271,16 +1376,16 @@ function renderAzi() {
       <div class="ch"><div>${fmt(c.price)}</div><small class="muted">${skip ? '' : c.price < c.watch.level ? `mai are ${((c.watch.level / c.price - 1) * 100).toFixed(1)}%` : 'peste prag, aștept închiderea'}</small></div></div>`; }).join('');
   const n = k => by(k).length, act = n('INTRA') + n('IESI'), next = (Math.floor(now / Paper.MS) + 1) * Paper.MS;
   const head = a.haltedAt != null ? 'OPRIT: contul a scăzut cu 10% de la vârf. Nu se mai intră.' : n('INTRA') ? `INTRĂ LONG: ${by('INTRA').map(r => r.s).join(', ')}` : n('IESI') ? `IEȘI: ${by('IESI').map(r => r.s).join(', ')}` : n('TINE') ? `ȚINE: ${by('TINE').map(r => r.s).join(', ')}` : n('ASTEAPTA') ? 'AȘTEAPTĂ' : 'DATE INSUFICIENTE. Reîncerc singur.';
-  $('#azi').innerHTML = `
-    <div class="today"><div class="date">Futures · LONG x${L} · pe hârtie</div><div class="head">${head}</div>
-      <div class="date">${wait ? `Pornește ${time(C.START)}. Până atunci nu apar semnale.` : `${act || n('ASTEAPTA') + n('TINE') === 0 ? '' : 'Nimic de făcut acum. '}Următoarea verificare la ${hm(next)}.`}</div></div>
+  $('#aziDyn').innerHTML = `
+    <h3>Semnalul aplicației <small>pe hârtie, doar LONG</small></h3>
+    <div class="today"><div class="head">${head}</div>
+      <div class="date">${wait ? `Pornește ${time(C.START)}. Până atunci nu apar semnale.` : `${act || n('ASTEAPTA') + n('TINE') === 0 ? '' : 'Nicio intrare nouă acum. '}Verific din nou la ${hm(next)}.`}</div></div>
     ${['INTRA', 'IESI', 'TINE'].flatMap(by).map(card).join('')}
-    ${quiet ? `<h3>Așteaptă <small>cele mai aproape de semnal sunt sus</small></h3><div class="card" style="padding:4px 12px">${quiet}</div>` : ''}
     ${n('DATE') ? `<p class="note"><b>${ACT.DATE}:</b> ${by('DATE').map(r => r.s).join(', ')}. Nu dau semnal pe date vechi. Reîncerc singur.</p>` : ''}
-    <h3>Levier <small>schimbă marja, nu riscul</small></h3>
-    <div class="seg">${[2, 5].map(v => `<button data-futlev="${v}" class="${v === L ? 'on' : ''}">x${v}</button>`).join('')}</div>
+    ${quiet ? more('monede', 'Vezi monedele și prețurile', `<div class="card" style="padding:4px 12px">${quiet}</div>`) : ''}
+    ${more('calcul', 'Levier și sold pentru semnale', `<div class="seg">${[2, 5].map(v => `<button data-futlev="${v}" class="${v === L ? 'on' : ''}">x${v}</button>`).join('')}</div>
     <button class="btn ghost" data-act="futbal">Sold pentru calcul: ${bal} USDT · schimbă</button>
-    <p class="note">Regula pierde des câte puțin și câștigă rar mai mult; în test au fost și peste 20 de pierderi la rând. Încă nu e confirmată pe date noi. Risc ${C.RISK * 100}% din sold la fiecare intrare, la x2 și la x5. Pista măsoară contul cu levier total de cel mult x${C.MAX_LEV} și ${C.MAX_POS} poziții.</p>`;
+    <p class="note">Levierul schimbă marja, nu riscul: ${String(C.RISK * 100).replace('.', ',')}% din sold la fiecare intrare. Regula pierde des câte puțin și câștigă rar mai mult; în test au fost și peste 20 de pierderi la rând. Încă nu e confirmată pe date noi.</p>`)}`;
 }
 
 function paperCsv() {
@@ -1341,7 +1446,10 @@ function renderAuto() {
 function renderProfil() {
   const s = S.settings;
   $('#profil').innerHTML = `
-    <div class="card">
+    <div class="card"><div class="switch"><span><b>Notificări</b><small>Poziția ta aproape de stop, la stop sau la țintă, și semnalele noi. Doar cât timp aplicația rulează.</small></span><input id="notif" type="checkbox" ${s.notify ? 'checked' : ''}></div></div>
+    <p class="note">Crypto AI v${APP_VERSION}. Aplicația nu vede contul tău și nu pune ordine: banii și ordinele stau în Pionex.</p>
+    ${more('tehnic', 'Pentru detalii: rezultate, teste și setări tehnice', `<button class="btn ghost" data-tab="rezultate">Rezultatele semnalelor pe hârtie</button><button class="btn ghost" data-tab="avansat">Semnale vechi și teste</button>
+    <div class="card" style="margin-top:12px">
       <label class="f" style="margin-top:0">Marjă virtuală pe tranzacție (USDT)</label>
       <input id="margin" type="number" min="10" step="10" value="${s.margin}">
       <label class="f">Sold inițial al contului simulat (USDT)</label>
@@ -1358,19 +1466,18 @@ function renderProfil() {
       <label class="f">Funding presupus (% la 8 ore)</label>
       <input id="funding8h" type="number" step="0.001" value="${+(Pilot.costs(s).funding8h * 100).toFixed(4)}">
       <small class="muted">Folosit doar când nu am rata publicată pentru decontarea respectivă. ${S.fundingSrc ? `Ultima rată citită: ${esc(S.fundingSrc.name)}, ${time(S.fundingSrc.at)}.` : 'Încă nicio rată citită.'}</small>
-      <div class="switch"><span><b>Notificări</b><small>La INTRĂ și IEȘI, cât timp aplicația e deschisă sau în fundal.</small></span><input id="notif" type="checkbox" ${s.notify ? 'checked' : ''}></div>
       <div class="switch"><span><b>Și semnalele vechi</b><small>v5 și Rapid, din Avansat. În teste au pierdut.</small></span><input id="notifOld" type="checkbox" ${s.notifyOld ? 'checked' : ''}></div>
       <button class="btn ghost" data-act="export">Exportă istoricul (CSV)</button>
       <button class="btn ghost danger" data-act="reset">Șterge simularea</button>
     </div>
     <div class="note"><b>Cum simulez execuția.</b> Semnalul se confirmă doar pe lumânări închise. Intrarea e la deschiderea lumânării următoare, ca ordin de piață, cu slippage. Stopul e ordin de piață cu slippage dublu; dacă piața deschide dincolo de stop, ies la deschidere. Profitul parțial e ordin limită, fără slippage. Comisionul se plătește la intrare și la ieșire, din valoarea notională (marjă × levier). Funding la 00, 08 și 16 UTC cât poziția e deschisă: rata citită de la Binance Futures ca referință (Pionex nu o oferă în clientul public folosit), altfel rata presupusă, marcată „estimată”.</div>
     <div class="note"><b>Reguli:</b> ${P.RULES_VERSION}. Levier maxim x5: la x5, o mișcare de ~20% împotrivă lichidează, la x2 ~50%. Monede: ${CORE.join(', ')}, plus ${NEW.join(', ')} (noi, în backtest). Simulare pornită ${time(S.startedAt)}. Versiunea aplicației: ${APP_VERSION}.</div>
-    <div class="note"><b>Banii stau în Pionex.</b> Depunerea o faci în aplicația Pionex. Ordinele directe din aplicația asta cer un server privat care ține cheia API (niciodată pe telefon sau pe GitHub) și funcții de futures pe care clientul tău Pionex încă nu le are. Le construim când pragul e atins.</div>`;
+    <div class="note"><b>Banii stau în Pionex.</b> Depunerea o faci în aplicația Pionex. Ordinele directe din aplicația asta cer un server privat care ține cheia API (niciodată pe telefon sau pe GitHub) și funcții de futures pe care clientul tău Pionex încă nu le are. Le construim când pragul e atins.</div>`)}`;
 }
 
 // ---------- grafic live (desenat de aplicație, din aceleași prețuri ca semnalele) ----------
 // TradingView rămâne dedesubt, ca grafic avansat opțional.
-let chartSym = 'BTC', chartIv = '1h', chartErr = null, chartTimer = null;
+let chartSym = 'BTC', chartPicked = false, chartIv = '1h', chartErr = null, chartTimer = null;
 const TV_IV = { '15m': '15', '1h': '60', '4h': '240', '1d': 'D' };
 function renderChart() {
   $('#chartTabs').innerHTML = SYMBOLS.map(s => `<button data-chart="${s}" class="${s === chartSym ? 'on' : ''}">${s}</button>`).join('');
@@ -1496,8 +1603,7 @@ async function loadChart() {
   lw.hist.setData(macd.map((v, i) => v == null || sig[i] == null ? { time: T[i] } : { time: T[i], value: v - sig[i], color: v - sig[i] >= 0 ? '#26a69a' : '#ef5350' }));
   drawSR();
   lw.lines.forEach(l => lw.candle.removePriceLine(l)); lw.lines = [];
-  const pos = S.tracks.h1.positions[sym];
-  if (pos) [[pos.entry, '#b2b5be', 'intrare'], [pos.stop, '#ef5350', 'stop'], [pos.partial, '#26a69a', 'parțial 0.75R']].forEach(([v, col, title]) => { if (v) lw.lines.push(lw.candle.createPriceLine({ price: v, color: col, lineStyle: LWC.LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true, title })); });
+  mine.filter(p => p.sym === sym).flatMap(p => [[p.entry, '#b2b5be', `${p.side} intrare`], [p.sl, '#ef5350', 'stop'], [p.tp, '#26a69a', 'țintă']]).forEach(([v, col, title]) => { if (v) lw.lines.push(lw.candle.createPriceLine({ price: v, color: col, lineStyle: LWC.LineStyle.Dashed, lineWidth: 2, axisLabelVisible: true, title })); });
   if (first) lw.chart.timeScale().setVisibleLogicalRange({ from: rows.length - 90, to: rows.length + 3 });
   legend();
 }
@@ -1537,7 +1643,7 @@ function embed(sel, name, cfg) {
 }
 
 // ---------- evenimente ----------
-function go(t) { if (t === 'avansat') t = advTab; if (ADV.includes(t)) advTab = t; tab = t; render(); if (t === 'grafic') { renderChart(); chartLoop(); } window.scrollTo(0, 0); }
+function go(t) { if (t === 'avansat') t = advTab; if (ADV.includes(t)) advTab = t; tab = t; render(); if (t === 'grafic') { if (!chartPicked && mine.length) chartSym = mine[0].sym; renderChart(); chartLoop(); } window.scrollTo(0, 0); }
 document.addEventListener('click', async e => {
   const pk = e.target.closest('[data-pick]');
   if (pk) { [sigTid, sigSym] = pk.dataset.pick.split(':'); render(); document.querySelector('#semnale .seg') && document.querySelector('#semnale .seg').scrollIntoView({ behavior: 'smooth' }); return; }
@@ -1545,11 +1651,13 @@ document.addEventListener('click', async e => {
   if (g) { sigSym = g.dataset.goto; sigTid = 'h1'; go('semnale'); return; }
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.mine) { mineAct(b.dataset.mine); return; }
+  if (b.dataset.val) { b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); return; }
   if (b.dataset.tab) go(b.dataset.tab);
   if (b.dataset.sym) { sigSym = b.dataset.sym; render(); }
   if (b.dataset.sigtid) { sigTid = b.dataset.sigtid; render(); }
   if (b.dataset.autotid) { autoTid = b.dataset.autotid; render(); }
-  if (b.dataset.chart) { chartSym = b.dataset.chart; renderChart(); }
+  if (b.dataset.chart) { chartPicked = true; chartSym = b.dataset.chart; renderChart(); }
   if (b.dataset.iv) { chartIv = b.dataset.iv; renderChart(); }
   if (b.dataset.slip) { S.settings.slip = b.dataset.slip; save(); render(); }
   if (b.dataset.lev) { S.settings.leverage = Math.min(P.MAX_LEVERAGE, +b.dataset.lev); save(); render(); }
@@ -1592,7 +1700,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '25';
+var APP_VERSION = '27';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
@@ -1614,3 +1722,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { ch
 render();
 refresh();
 setInterval(refresh, 60000);
+mineTick();

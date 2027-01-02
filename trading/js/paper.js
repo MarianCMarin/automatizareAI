@@ -19,9 +19,12 @@
     START: Date.UTC(2026, 11, 31), WARM_BARS: 400,
     BALANCE: 30, RISK: 0.005, MAX_RISK: 0.01, MAX_POS: 2, MAX_LEV: 2, STOP_DD: 0.10,
     MIN_DAYS: 90, MIN_TRADES: 100, REVIEW_DAYS: 180,
-    MIN_ORDER: 5, // USDT, presupus (minimul real diferă pe monedă și trebuie verificat în Pionex)
     COSTS: { feeRate: 0.0005, feeMaker: 0.0002, funding8h: 0.0001 },
   });
+  // Minimul real la Pionex futures, citit din API-ul public pe 02.01.2027: 1 USDT și cantitatea minimă, care e și pasul.
+  // Ține doar de afișare: nu schimbă semnalele, mărimea pozițiilor pe hârtie sau judecata.
+  const MIN_USDT = 1, MIN_QTY = Object.freeze({ BTC: 0.0001, ETH: 0.001, SOL: 0.01, BNB: 0.01, XRP: 1, DOGE: 1, ADA: 1, AVAX: 0.1, LINK: 0.01, DOT: 0.1, LTC: 0.001, TRX: 1 });
+  const minOrder = (sym, price) => Math.max(MIN_USDT, Math.ceil(MIN_USDT / ((MIN_QTY[sym] || 1) * price) - 1e-9) * (MIN_QTY[sym] || 1) * price);
   // Candidatul principal e ales dinainte: D100. Celelalte două sunt doar comparatoare, cu conturi separate.
   const RULES = [{ id: 'D100', n: 100, main: true }, { id: 'D55', n: 55 }, { id: 'D20', n: 20 }];
   const FROM = CFG.START - CFG.WARM_BARS * MS;
@@ -64,7 +67,7 @@
     }
     const openTaken = [...held.entries()].map(([x, h]) => ({ ...x, ...h }));
     const all = taken.concat(openTaken);
-    return { eq, peak, maxDD, haltedAt, taken, open: openTaken, skipped, belowMin: all.filter(x => x.notional < CFG.MIN_ORDER).length,
+    return { eq, peak, maxDD, haltedAt, taken, open: openTaken, skipped, belowMin: all.filter(x => x.notional < minOrder(x.sym, x.entry)).length,
       avgNotional: all.length ? all.reduce((a, x) => a + x.notional, 0) / all.length : null };
   }
 
@@ -87,10 +90,12 @@
   const inAccount = (acc, x) => acc.open.concat(acc.taken).some(t => t.sym === x.sym && t.openedAt === x.openedAt);
   // Valoarea poziției pentru soldul dat și marja ei la levierul L. Riscul rămâne același la orice levier.
   // `safe`: stopul e destul de departe de lichidarea aproximativă (1/L), cu o rezervă de 20%.
-  function size(balance, riskFrac, L) {
-    const amount = Math.min(balance * CFG.RISK / riskFrac, balance * CFG.MAX_LEV / CFG.MAX_POS);
-    return { amount, margin: amount / L, loss: amount * riskFrac, ok: amount >= CFG.MIN_ORDER, safe: riskFrac < 0.8 / L,
-      needBalance: Math.max(CFG.MIN_ORDER * riskFrac / CFG.RISK, CFG.MIN_ORDER * CFG.MAX_POS / CFG.MAX_LEV) };
+  // Cantitatea se rotunjește în jos la pasul Pionex, deci riscul nu depășește niciodată 0,5%.
+  function size(balance, riskFrac, L, sym, price) {
+    const want = Math.min(balance * CFG.RISK / riskFrac, balance * CFG.MAX_LEV / CFG.MAX_POS), min = minOrder(sym, price), step = MIN_QTY[sym] || 1;
+    const ok = want >= min - 1e-9, qty = Math.floor(want / price / step + 1e-9) * step, amount = ok ? qty * price : want;
+    return { qty: ok ? qty : 0, min, step, amount, margin: amount / L, loss: amount * riskFrac, ok, safe: riskFrac < 0.8 / L,
+      needBalance: Math.max(min * riskFrac / CFG.RISK, min * CFG.MAX_POS / CFG.MAX_LEV) };
   }
 
   const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
@@ -112,6 +117,6 @@
     return e;
   }
 
-  const api = { CFG, RULES, MS, FROM, runRule, account, evaluate, watch, status, inAccount, size };
+  const api = { CFG, RULES, MS, FROM, runRule, account, evaluate, watch, status, inAccount, size, minOrder, MIN_QTY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Paper = api;
 })(typeof self !== 'undefined' ? self : this);

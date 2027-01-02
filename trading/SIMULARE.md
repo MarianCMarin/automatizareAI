@@ -261,7 +261,7 @@ Codul e în `js/paper.js`. Startul e fix: 31.12.2026, 00:00 UTC. Regulile de mai
   - *contul* virtual de 30 USDT, cu limitele de risc. Fiecare regulă are contul ei.
 - **Mărimea poziției:** notional = risc / distanța până la stop. Risc 0,5% din sold pe tranzacție, cel mult 1% în total, cel mult 2 poziții, levier total cel mult x2. La semnale simultane, ordinea monedelor e fixă.
 - **Oprire:** la −10% față de vârf (din rezultatul închis), contul nu mai intră în tranzacții noi. Pozițiile deschise se termină după regulă, iar semnalele se notează mai departe.
-- **Minimul ordinului:** 5 USDT e o valoare presupusă. Pozițiile mai mici rămân pe hârtie, dar sunt numărate separat.
+- **Minimul ordinului:** la Pionex futures e 1 USDT și o cantitate minimă pe monedă (BTC 0,0001, ETH 0,001, SOL, BNB și LINK 0,01, AVAX 0,1, XRP, DOGE și ADA 1), citite din API-ul public Pionex pe 02.01.2027. Cantitatea afișată se rotunjește în jos la același pas. Pozițiile mai mici rămân pe hârtie, dar sunt numărate separat.
 - **Recalculare:** pista se reface din lumânări Binance de la START, deci nu pierde nimic cât telefonul e închis. Separat se salvează când a fost văzută fiecare intrare și la ce preț. Dacă un semnal văzut live nu mai apare la recalculare, e numărat ca nepotrivire.
 - **„Promițător”** cere, toate deodată: minimum 90 de zile și 100 de tranzacții închise, medie pe plus, Monte Carlo 90% tot peste zero, pe plus cu slippage stresat și fără cele mai bune 2 tranzacții. La 180 de zile cu mai puțin de 100 de tranzacții, verdictul e „prea puține tranzacții”.
 - **Limite:** prețuri Binance spot, nu Pionex futures; un stop atins în timpul unei lumânări e socotit la prețul lui plus slippage dublu.
