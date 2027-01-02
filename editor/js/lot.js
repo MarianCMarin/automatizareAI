@@ -1,5 +1,6 @@
 // Lotul: mai multe videouri montate și randate unul după altul, urcate singure în cloudul Regizor, apoi verificate de aici.
 import { db } from './db.js';
+import { numberVsl, vslTitle } from './stiluri.js';
 
 const KEY = 'lot';
 const DEF_URL = 'https://cloud.dirijorai.com';
@@ -8,27 +9,75 @@ export const cloudKey = () => ls('cloudKey');
 export const cloudUrl = () => (ls('cloudUrl') || DEF_URL).replace(/\/+$/, '');
 export const setCloud = (k, v) => ls(k, String(v).trim());
 
-let items = [], cloud = [], cloudErr = '', running = false, stopAsked = false, upChain = Promise.resolve();
+const LISTS = 'lotLists';
+let lists = [], items = [], cloud = [], cloudErr = '', running = false, stopAsked = false, upChain = Promise.resolve();
 const listeners = new Set();
 export const onChange = f => listeners.add(f);
 const ping = () => listeners.forEach(f => f());
-const persist = () => { db.set(KEY, items.map(({ prog, ...x }) => x)); ping(); };
-export const state = () => ({ items, cloud, cloudErr, running });
+const persist = () => { db.set(KEY, items.map(({ prog, ...x }) => x)); db.set(LISTS, lists); ping(); };
+export const state = () => ({ lists, items, cloud, cloudErr, running });
 const newId = () => [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, '0')).join('');
+
+// ---------- listele: fiecare alegere de videouri e o listă nouă ----------
+const OPEN = ['asteapta', 'lucrez', 'eroare'];
+const listItems = l => items.filter(i => l.ids.includes(i.id));
+export const listOf = id => lists.find(l => l.ids.includes(id));
+// terminată: nimic de montat și (cu cloudul legat) nimic de urcat
+export const isDone = l => !listItems(l).some(i => OPEN.includes(i.st) || (cloudKey() && ['randat', 'urca'].includes(i.st)));
+const ziOra = t => new Date(t).toLocaleString('ro-RO', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+function newList(extra) {
+  const at = Date.now(), l = { id: newId(), name: 'Lista din ' + ziOra(at), at, ids: [], vsl: false, ...extra };
+  lists.push(l);
+  return l;
+}
+// ce nu e în nicio listă (datele din v47) primește una: nepornitele „În lucru”, restul „Gata”
+function adopt() {
+  const orfane = items.filter(i => !listOf(i.id));
+  for (const [id, name, ales] of [['vechi-lucru', 'Încărcate înainte', orfane.filter(i => OPEN.includes(i.st))], ['vechi', 'Mai vechi', orfane.filter(i => !OPEN.includes(i.st))]]) {
+    if (!ales.length) continue;
+    const l = lists.find(x => x.id === id) || newList({ id, name, at: Math.min(...ales.map(i => i.added || Date.now())) });
+    l.ids.push(...ales.map(i => i.id));
+  }
+  return orfane.length;
+}
+// „Parte de VSL”: ordinea din listă dă numărul părții
+function renumber(l) {
+  const its = listItems(l);
+  its.filter(i => i.st === 'asteapta' || i.st === 'eroare').forEach(i => { i.vsl = !!l.vsl; if (!l.vsl) delete i.part; });
+  // numerele părților deja randate rămân ocupate și după ce pleacă de pe telefon
+  l.parts = { ...l.parts };
+  its.filter(i => i.vsl && i.part && !OPEN.includes(i.st)).forEach(i => { l.parts[i.id] = i.part; });
+  numberVsl(its.filter(i => i.vsl), Object.entries(l.parts).filter(([id]) => !its.some(i => i.id === id && OPEN.includes(i.st))).map(([, p]) => p));
+}
+export function setVsl(listId, on) { const l = lists.find(x => x.id === listId); if (!l || running) return; l.vsl = !!on; renumber(l); persist(); }
+export function rename(listId, name) { const l = lists.find(x => x.id === listId); if (l) { l.name = String(name).slice(0, 60); persist(); } }
+export function move(id, dir) {
+  const l = listOf(id);
+  if (running || !l) return;
+  const w = listItems(l).filter(i => i.st === 'asteapta'), k = w.findIndex(i => i.id === id), o = w[k + dir];
+  if (k < 0 || !o) return;
+  const a = items.indexOf(w[k]), b = items.indexOf(o);
+  [items[a], items[b]] = [items[b], items[a]];
+  renumber(l); persist();
+}
 
 export async function init() {
   items = (await db.get(KEY)) || [];
+  lists = (await db.get(LISTS)) || [];
   // ce era la jumătate când s-a închis aplicația se reia de la capăt
   items.forEach(it => { if (it.st === 'lucrez') it.st = 'asteapta'; if (it.st === 'urca') it.st = 'randat'; });
+  if (adopt()) persist();
   ping();
   if (cloudKey()) { items.filter(i => i.st === 'randat').forEach(queueUpload); refresh(); }
 }
 
 export async function addFiles(files) {
-  let n = 0;
+  let n = 0, l = null;
   for (const f of files) {
     const id = newId();
     await db.putStrict('src:' + id, f);
+    l = l || newList();
+    l.ids.push(id);
     items.push({ id, name: f.name, st: 'asteapta', added: Date.now() });
     n++; persist();
   }
@@ -39,6 +88,9 @@ export async function addFiles(files) {
 export async function addRendered(blob, info) {
   const it = { id: newId(), name: info.title || 'Video din editor', st: 'randat', added: Date.now(), ...info, type: blob.type, size: blob.size };
   await db.putStrict('out:' + it.id, blob);
+  // un export din editor intră în lista videoului corectat (la VSL) sau în lista „Din editor”
+  const l = lists.find(x => x.id === info.list) || lists.find(x => x.id === 'editor') || newList({ id: 'editor', name: 'Din editor' });
+  delete it.list; l.ids.push(it.id);
   items.push(it); persist(); queueUpload(it);
 }
 
@@ -54,15 +106,17 @@ export function retry(id) { const it = items.find(i => i.id === id); if (!it) re
 export const stopRun = () => { stopAsked = true; };
 
 // render(blob, item) → { blob, dur, title, text }
-export async function run(render) {
+export async function run(render, listId) {
   if (running) return;
-  running = true; stopAsked = false; ping();
+  const l = lists.find(x => x.id === listId);
+  if (!l) return;
+  running = true; stopAsked = false; renumber(l); persist();
   let ok = 0, bad = 0;
   try {
     let it;
-    while (!stopAsked && (it = items.find(i => i.st === 'asteapta'))) {
+    while (!stopAsked && (it = items.find(i => i.st === 'asteapta' && l.ids.includes(i.id)))) {
       it.st = 'lucrez'; it.err = ''; persist();
-      const left = items.filter(i => ['asteapta', 'lucrez'].includes(i.st)).length;
+      const left = listItems(l).filter(i => ['asteapta', 'lucrez'].includes(i.st)).length;
       try {
         const src = await source(it.id);
         if (!src) throw new Error('Fișierul nu mai e pe telefon');
@@ -103,12 +157,12 @@ async function check(name, blob) {
   if (d < 3 || d > 90) throw new Error(`Are ${d} s: trebuie între 3 și 90 de secunde`);
   return { type, size: blob.size, dur: d };
 }
-export async function uploadDirect() {
+export async function uploadDirect(listId) {
   if (checking || running) return;
   if (!cloudKey()) throw new Error('Pune întâi cheia telefonului, jos, la „Cloudul Regizor”');
   checking = true;
   try {
-    for (const it of items.filter(i => i.st === 'asteapta')) {
+    for (const it of items.filter(i => i.st === 'asteapta' && listOf(i.id)?.id === listId)) {
       // între timp putea fi scos din lot sau luat la montaj
       const free = () => items.includes(it) && it.st === 'asteapta';
       if (!free()) continue;
