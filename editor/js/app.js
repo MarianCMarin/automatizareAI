@@ -4,6 +4,7 @@ import { FORMATS, drawFormat, drawFilm } from './formats.js';
 import { drawMap } from './harta.js';
 import { drawDirijor } from './dirijor.js';
 import * as lot from './lot.js';
+import { STILURI, nextStil, pushStil, vslTitle, drawStil } from './stiluri.js';
 // fontul mare al regiei Dirijor (Anton): încărcat din timp, ca prima scenă să nu apară cu alt font
 try { document.fonts && document.fonts.load('80px Anton'); } catch (e) {}
 import { decodeAudio, mono, envelope, detectSpeech, detectBeats, transcribe, direct, learnFix, applyFixes, getFixes, setFixes } from './auto.js';
@@ -303,6 +304,20 @@ function draw(t) {
   const styled = project.styleId && PRESETS[project.styleId] && project.scenes && project.scenes.length;
   const fmt = styled && project.format && project.format !== 'clasic' ? project.format : null;
   const getImg = id => { const m = media.get(id); return m && m.img; };
+  // stilurile A-E și „Parte de VSL”: cadrele se calculează din ce se spune, la fel la previzualizare și la export
+  if (project.format === 'stiluri' && project.stil) {
+    const st = drawStil(ctx, W, H, t, { stil: project.stil, words: project.words || [], sentences: project.sentences || [], T: totalDur(), draw: () => drawMain(null) });
+    if (!project.stil.vsl) drawSmallScenes(ctx, W, H, t, project.styleId, (project.scenes || []).filter(s => s.type === 'progress'), totalDur(), null);
+    if (fx.white) fill('source-over', '#ffffff', fx.white);
+    textBoxes = [];
+    for (const tx of project.texts) {
+      if (t < tx.start || t >= tx.end || tx.style === 'title' || (tx.style === 'caption' && st.nocap)) continue;
+      drawText(tx, t, tx.style === 'caption' ? st.capY : null, false);
+    }
+    if (fx.black) fill('source-over', '#000000', fx.black);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    return;
+  }
   let L = styled ? layoutAt(project.scenes, t, project.styleId) : null;
   let film = null;
   // la Hartă nu mai vine cartonașul de final peste ultimele cuvinte: finalul e harta cu îndemnul tău
@@ -841,8 +856,9 @@ function openTool(tool, refresh) {
       <div class="lbl">Stilul (regulile stabilite)</div>${chips('style', [['dirijor', 'Dirijor (rețeta de bază)'], ['reset', 'RESET · Raluca'], ['liber', 'Liber']], o.style)}
       ${PRESETS[o.style] ? `<p class="hint">${o.style === 'reset' ? 'Calm, editorial: tăietură la 4-6 s, punch-in ușor, subtitrare pe mijloc (Champagne + cuvânt-cheie pe Burgundy), cârlig sus în primele 3 s, pașii 1-2-3 pe ecran plin când îi spune, cifrele pe ecran împărțit, obiectul numit pe ecran plin, capitole pe monolog, final Burgundy cu o singură acțiune, muzică la 0,35.' : 'Rețeta de bază: tai pauzele și leg frazele fără gol; la duble păstrez ultima (o poți alege pe alta); apropieri alternate de cameră la fiecare tăietură; subtitrare cuvânt cu cuvânt, cu cuvântul rostit în coral și cuvântul-cheie pe petrol; cârlig sus în primele 3 s; pașii 1-2-3 pe ecran când îi spui; cifrele pe ecran împărțit; lucrul numit pe ecran plin; cuvântul uriaș când nu s-a întâmplat nimic de 4-5 s; final cu o singură acțiune.'}</p>
       <div class="lbl">Cum arată ecranul</div>${chips('format', Object.entries(FORMATS), o.format)}
+      ${o.format === 'stiluri' && o.style === 'dirijor' ? `<div class="lbl">Care stil</div>${chips('stil', [['rot', 'Se schimbă singur'], ...Object.entries(STILURI).map(([k, v]) => [k, k + ' · ' + v])], o.stil)}` : ''}
       <div class="lbl">Viteza vorbirii</div>${chips('speed', [[1, '1×'], [1.1, '1,1×'], [1.25, '1,25×'], [1.5, '1,5×']], o.speed)}
-      <p class="hint">${{ dirijor: 'Regia VSL-urilor Dirijor: la 2-3 secunde altă lume, legată de ce spui (montajul, telefonul clientului, oferta, AI-ul cu serviciile, cântarul, plățile, linkul, departamentul, ceasul). Cadrul se schimbă de fiecare dată: ecran plin, lumea cu tine într-o bulă rotundă, tu întreg cu cuvintele mari deasupra capului, prim-plan. Între lumi trece banda coral.', harta: 'Sus se construiește harta a ceea ce spui: tu, clientul, celălalt, ofertele cu serviciile lor, AI, plățile, timpul și linkul. Fiecare piesă apare exact când o rostești, în coral cât e nouă, și rămâne pe tablă. Jos ești tu, cu peretele real. La comparații harta ia tot ecranul. Dacă videoul nu are personaje de business, se folosește regia Film.', film: 'Regia montajelor tale de pe laptop: ecranul trece la 2-3 secunde prin trei stări, niciodată aceeași de două ori la rând. Ești tu pe tot ecranul, cu o apropiere lentă; de sus coboară cartonașul ideii, cu o linie coral și cuvântul mare; sau ieși din cadru în jos și ecranul e al ideii, pe fundal petrol. La început, titlul cu ultimul cuvânt într-un bloc.', clasic: 'Tu pe tot ecranul; imaginile și cartonașele apar peste tine sau sus, pe rând.', studio: 'Sus, pe fundal închis: titlul fix și ilustrația ideii pe care o spui (cartonaș, fotografie, cifră, pași); când nu e nicio idee, o casetă în care se scrie fraza ta. Jos ești tu. Între ele, cuvântul pe care îl rostești.', panou: 'Fundal deschis cu grilă. Sus, fraza ta apare cuvânt cu cuvânt, cu cuvântul rostit în chenar. La mijloc, un panou alb pentru fiecare idee: numărul ideii, numele mare, bifele ideilor trecute și ilustrația sau fraza scrisă în timp ce o spui. Jos ești tu, în cadru, cu eticheta „IDEEA 2”.', lista: 'Fundal deschis cu titlul sus; tu într-un cadru rotunjit în dreapta; în stânga ideile numerotate 01, 02, 03 care se aprind pe rând; cuvântul rostit pe video; îndemnul jos, într-o capsulă.' }[o.format || 'clasic']}</p>
+      <p class="hint">${{ dirijor: 'Regia VSL-urilor Dirijor: la 2-3 secunde altă lume, legată de ce spui (montajul, telefonul clientului, oferta, AI-ul cu serviciile, cântarul, plățile, linkul, departamentul, ceasul). Cadrul se schimbă de fiecare dată: ecran plin, lumea cu tine într-o bulă rotundă, tu întreg cu cuvintele mari deasupra capului, prim-plan. Între lumi trece banda coral.', harta: 'Sus se construiește harta a ceea ce spui: tu, clientul, celălalt, ofertele cu serviciile lor, AI, plățile, timpul și linkul. Fiecare piesă apare exact când o rostești, în coral cât e nouă, și rămâne pe tablă. Jos ești tu, cu peretele real. La comparații harta ia tot ecranul. Dacă videoul nu are personaje de business, se folosește regia Film.', film: 'Regia montajelor tale de pe laptop: ecranul trece la 2-3 secunde prin trei stări, niciodată aceeași de două ori la rând. Ești tu pe tot ecranul, cu o apropiere lentă; de sus coboară cartonașul ideii, cu o linie coral și cuvântul mare; sau ieși din cadru în jos și ecranul e al ideii, pe fundal petrol. La început, titlul cu ultimul cuvânt într-un bloc.', stiluri: 'Cele cinci stiluri aprobate (revistă, ecran împărțit, conversație, scena dirijorului, documentar). Fiecare video primește un stil diferit de ultimele 4. Pe ecran apare doar ce spui: unde nu e cifră sau „înainte / acum”, cadrul lipsește.', clasic: 'Tu pe tot ecranul; imaginile și cartonașele apar peste tine sau sus, pe rând.', studio: 'Sus, pe fundal închis: titlul fix și ilustrația ideii pe care o spui (cartonaș, fotografie, cifră, pași); când nu e nicio idee, o casetă în care se scrie fraza ta. Jos ești tu. Între ele, cuvântul pe care îl rostești.', panou: 'Fundal deschis cu grilă. Sus, fraza ta apare cuvânt cu cuvânt, cu cuvântul rostit în chenar. La mijloc, un panou alb pentru fiecare idee: numărul ideii, numele mare, bifele ideilor trecute și ilustrația sau fraza scrisă în timp ce o spui. Jos ești tu, în cadru, cu eticheta „IDEEA 2”.', lista: 'Fundal deschis cu titlul sus; tu într-un cadru rotunjit în dreapta; în stânga ideile numerotate 01, 02, 03 care se aprind pe rând; cuvântul rostit pe video; îndemnul jos, într-o capsulă.' }[o.format || 'clasic']}</p>
       <div class="lbl">Îndemnul de final</div><input type="text" data-i="cta" value="${esc(o.cta || '')}" placeholder="${esc(PRESETS[o.style].cta)}">` : `<div class="lbl">Ritm</div>${chips('pace', [['calm', 'Calm'], ['normal', 'Normal'], ['rapid', 'Rapid']], o.pace)}`}
       <label class="toggle">Subtitrări automate (AI) <input type="checkbox" data-i="captions" ${o.captions ? 'checked' : ''}></label>
       <div class="lbl">Limba</div>${chips('lang', [['ro', 'Română'], ['en', 'English']], o.lang)}
@@ -875,7 +891,8 @@ function openTool(tool, refresh) {
     A.subs = () => openTool('subs');
     A.style = v => { setAutoOpts({ style: v }); refreshSheet(); };
     A.speed = v => { setAutoOpts({ speed: +v }); refreshSheet(); toast('Apasă „Remontează ce am deja” ca să se aplice', 3000); };
-    A.format = v => { setAutoOpts({ format: v }); if ((project.scenes || []).length) { project.format = v; save(); draw(cur); } refreshSheet(); };
+    A.format = v => { setAutoOpts({ format: v }); if (v === 'stiluri') toast('Apasă „Remontează ce am deja” ca să se aplice', 3000); else if ((project.scenes || []).length || project.stil) { project.format = v; save(); draw(cur); } refreshSheet(); };
+    A.stil = v => { setAutoOpts({ stil: v }); if (STILURI[v] && project.stil && !project.stil.vsl) { project.stil.id = v; save(); draw(cur); } refreshSheet(); };
     A['in:cta'] = v => setAutoOpts({ cta: v });
     A.lang = v => { setAutoOpts({ lang: v }); refreshSheet(); };
     A.quality = v => { setAutoOpts({ quality: v }); refreshSheet(); };
@@ -1186,17 +1203,27 @@ function resetProject() {
 }
 
 // ================= Auto =================
-const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'dirijor', speed: 1.1 };
+const AUTO_DEF = { pace: 'normal', captions: true, lang: 'ro', title: '', autoExport: true, quality: 'best', style: 'dirijor', cta: '', format: 'stiluri', stil: 'rot', speed: 1.1 };
 function elevenKey() { try { return localStorage.getItem('elevenKey') || ''; } catch (e) { return ''; } }
 const asrTag = () => elevenKey() ? '+scribe' : groqKey() ? '+cloud' : '';
 function groqKey() { try { return localStorage.getItem('groqKey') || ''; } catch (e) { return ''; } }
-function autoOpts() { try { const st = JSON.parse(localStorage.getItem('autoOpts') || '{}'); if (!st.q2) { st.q2 = 1; st.quality = 'best'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q3) { st.q3 = 1; if (!st.format || st.format === 'film') st.format = 'harta'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q4) { st.q4 = 1; if (!st.format || st.format === 'harta' || st.format === 'studio') st.format = 'dirijor'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q6) { st.q5 = st.q6 = 1; st.speed = 1.1; localStorage.setItem('autoOpts', JSON.stringify(st)); } return { ...AUTO_DEF, ...st }; } catch (e) { return { ...AUTO_DEF }; } }
+function autoOpts() { try { const st = JSON.parse(localStorage.getItem('autoOpts') || '{}'); if (!st.q2) { st.q2 = 1; st.quality = 'best'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q3) { st.q3 = 1; if (!st.format || st.format === 'film') st.format = 'harta'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q4) { st.q4 = 1; if (!st.format || st.format === 'harta' || st.format === 'studio') st.format = 'dirijor'; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q6) { st.q5 = st.q6 = 1; st.speed = 1.1; localStorage.setItem('autoOpts', JSON.stringify(st)); } if (!st.q7) { st.q7 = 1; if (!st.format || st.format === 'dirijor') st.format = 'stiluri'; localStorage.setItem('autoOpts', JSON.stringify(st)); } return { ...AUTO_DEF, ...st }; } catch (e) { return { ...AUTO_DEF }; } }
+const stiluriFolosite = () => { try { return JSON.parse(localStorage.getItem('stiluriFolosite') || '[]'); } catch (e) { return []; } };
+function alegeStil(o) {
+  const id = STILURI[o.stil] ? o.stil : nextStil(stiluriFolosite());
+  localStorage.setItem('stiluriFolosite', JSON.stringify(pushStil(stiluriFolosite(), id)));
+  return id;
+}
 function setAutoOpts(p) { localStorage.setItem('autoOpts', JSON.stringify({ ...autoOpts(), ...p })); }
 
 async function runAuto(ids, extra = {}) {
   if (!ids.length) return toast('Nu am primit niciun video');
   const o = autoOpts();
   if (extra.lot) o.title = ''; // titlul scris de mână e al unui singur video
+  // „Parte de VSL”: rețeta Dirijor, stilul E, mereu cu subtitrări, fără titlu și fără îndemn
+  if (extra.vsl) Object.assign(o, { style: 'dirijor', format: 'stiluri', captions: true, title: '', cta: '' });
+  // stilurile A-E sunt ale lui Dirijor; RESET rămâne ca înainte
+  if (o.format === 'stiluri' && o.style !== 'dirijor') o.format = 'dirijor';
   const preset = PRESETS[o.style] || null;
   const pace = preset ? preset.pace : o.pace;
   stop(); closeSheet();
@@ -1263,6 +1290,13 @@ async function runAuto(ids, extra = {}) {
       project.scenes = preset ? planScenes(o.style, totalDur(r.clips), r.words, r.sentences, { title: o.title, cta: o.cta, myWords: getMyWords() }) : [];
       if (r.music) project.music = r.music;
       project.look = r.look; project.fadeOut = !preset; project.fadeIn = false;
+      delete project.stil;
+      if (preset && o.format === 'stiluri') {
+        project.stil = extra.vsl ? { id: 'E', vsl: true, part: extra.vsl, list: extra.list } : { id: extra.stil || alegeStil(o), title: o.title, cta: o.cta };
+        project.scenes = project.scenes.filter(s => s.type === 'progress' && !extra.vsl);
+        // apropierile rămân mici, ca textul de sus să nu ajungă pe cap
+        project.clips.forEach(c => { c.zoom = Math.min(c.zoom || 1, 1.07); if (c.zoomTo) c.zoomTo = Math.min(c.zoomTo, 1.07); c.panY = 0; });
+      }
     });
     items.forEach(it => { if (it.analysis) delete it.analysis.audio; });
     if ((project.scenes || []).some(sc => sc.type === 'photo')) { busy('Caut imagini reale pentru ce spui…', 1); await addPhotos(project.scenes); save(); }
@@ -1289,7 +1323,7 @@ async function runAuto(ids, extra = {}) {
 let inLot = false, hidden = false;
 document.addEventListener('visibilitychange', () => { if (document.hidden) hidden = true; });
 const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, '') + '…'; };
-const aboutVideo = () => { const text = (project.sentences || []).map(s => s.text).join(' '); return { dur: +totalDur().toFixed(1), title: cut((project.sentences || [])[0]?.text, 80), text: text.slice(0, 7900) }; };
+const aboutVideo = () => { const text = (project.sentences || []).map(s => s.text).join(' '); const vsl = project.stil && project.stil.vsl ? { list: project.stil.list, vsl: true, part: project.stil.part, title: vslTitle(project.stil.part, project.media[project.clips[0]?.mediaId]?.name) } : null; return { dur: +totalDur().toFixed(1), title: cut((project.sentences || [])[0]?.text, 80), text: text.slice(0, 7900), ...vsl }; };
 
 // scoate din memorie și din salvare tot ce ține de videoul curent al lotului; playerele se păstrează
 function dropLotMedia(keepId) {
@@ -1304,6 +1338,8 @@ function dropLotMedia(keepId) {
 async function renderOne(src, it, pos) {
   const tag = `Video ${pos.done + 1} din ${pos.total}\n`;
   const mus = before.music && media.get(before.music.mediaId) ? { ...before.music } : null;
+  // stilul se alege o singură dată pe video, ca reluarea randării să nu-l schimbe
+  const o = autoOpts(), stil = !it.vsl && o.style === 'dirijor' && o.format === 'stiluri' ? alegeStil(o) : null;
   for (let attempt = 1; ; attempt++) {
     project = newProject(); selected = null; cur = 0;
     if (mus) { project.music = mus; project.media[mus.mediaId] = before.media[mus.mediaId]; }
@@ -1312,7 +1348,7 @@ async function renderOne(src, it, pos) {
       const id = uid();
       const m = await loadMedia(id, src, it.name);
       if (m.type !== 'video' || !m.duration) throw new Error('Nu pot deschide fișierul');
-      await runAuto([id], { lot: true });
+      await runAuto([id], { lot: true, vsl: it.vsl ? it.part : 0, stil });
       while (document.hidden) await new Promise(r => setTimeout(r, 500));
       hidden = false;
       const blob = await exportVideo(1920, tag);
@@ -1325,8 +1361,9 @@ async function renderOne(src, it, pos) {
   }
 }
 let before = null;
-async function startLot() {
-  if (inLot || !lot.state().items.some(i => i.st === 'asteapta')) return toast('Nu e niciun video în așteptare');
+async function startLot(listId) {
+  const l = lot.state().lists.find(x => x.id === listId);
+  if (inLot || !l || !lot.state().items.some(i => i.st === 'asteapta' && l.ids.includes(i.id))) return toast('Nu e niciun video în așteptare');
   ensureAudio(); prewarm(); stop(); closeSheet();
   clearTimeout(saveT); await db.set('project', project);
   before = project; inLot = true;
@@ -1336,7 +1373,7 @@ async function startLot() {
   const again = () => { if (!document.hidden) lock(); };
   await lock(); document.addEventListener('visibilitychange', again);
   let r;
-  try { r = await lot.run(renderOne); } finally {
+  try { r = await lot.run(renderOne, listId); } finally {
     document.removeEventListener('visibilitychange', again);
     try { wake && wake.release(); } catch (e) {}
     project = before; before = null; inLot = false; selected = null; cur = 0;
@@ -1347,32 +1384,54 @@ async function startLot() {
 }
 
 const LOT_ST = { asteapta: 'așteaptă', lucrez: 'se montează…', randat: 'randat, pe telefon', urca: 'se urcă…', urcat: 'în cloud', eroare: 'problemă', de_verificat: 'de verificat', aprobat: 'aprobat, îl ia agentul', respins: 'respins', preluat: 'la agent', programat: 'programat', publicat: 'publicat', arhivat: 'în Drive' };
+let lotTab = 'lucru';
 function openLot(A) {
-  const { items, cloud, cloudErr, running } = lot.state();
+  const { lists, items, cloud, cloudErr, running } = lot.state();
   const has = !!lot.cloudKey(), local = items.filter(i => !cloud.some(c => c.id === i.id));
-  const wait = local.filter(i => i.st === 'asteapta').length;
   const row = (x, st, sub, btn) => `<div class="item"><div class="grow"><b>${esc(x.title || x.name)}</b><div class="hint">${esc(x.direct && st === 'randat' ? 'de urcat în cloud' : LOT_ST[st] || st)}${x.dur ? ' · ' + fmt(x.dur) : ''}${sub ? ' · ' + esc(sub) : ''}</div></div>${btn}</div>`;
   const b = (a, id, t) => `<button class="chip" data-a="${a}" data-v="${id}">${t}</button>`;
-  const cloudRows = (sts, title) => { const vs = cloud.filter(v => sts.includes(v.stare)); return vs.length ? `<div class="lbl">${title} (${vs.length})</div><div class="list">${vs.map(v => row(v, v.stare, v.nota || (v.programari || []).map(p => `${p.platforma} ${p.ora}`).join(', '), b('see', v.id, '▶ Vezi'))).join('')}</div>` : ''; };
+  const localRow = i => row(i.vsl && i.part ? { ...i, title: vslTitle(i.part, i.name) } : i, i.st, i.err || (i.st === 'urca' && i.prog ? Math.round(i.prog * 100) + '%' : ''), i.st === 'lucrez' || i.st === 'urca' ? '' : (lot.listOf(i.id)?.vsl && i.st === 'asteapta' && !running ? b('up', i.id, '↑') + b('down', i.id, '↓') : '') + (i.st === 'randat' ? b('seeLocal', i.id, '▶ Vezi') : '') + (i.err ? b('retry', i.id, '↻') : '') + b('rm', i.id, '🗑'));
+  const cloudRow = v => row(v, v.stare, v.nota || (v.programari || []).map(p => `${p.platforma} ${p.ora}`).join(', '), b('see', v.id, '▶ Vezi'));
+  const cloudRows = (vs, title) => vs.length ? `<div class="lbl">${title} (${vs.length})</div><div class="list">${vs.map(cloudRow).join('')}</div>` : '';
+  const inList = (l, arr) => arr.filter(x => l.ids.includes(x.id));
+  const shown = lists.slice().sort((a, c) => c.at - a.at).filter(l => inList(l, local).length || inList(l, cloud).length);
+  const open = shown.filter(l => !lot.isDone(l)), done = shown.filter(l => lot.isDone(l));
+  const toCheck = cloud.filter(v => v.stare === 'de_verificat');
+  const block = l => {
+    const its = inList(l, local), vs = inList(l, cloud);
+    const wait = its.filter(i => i.st === 'asteapta').length;
+    return `<div class="row"><input type="text" data-i="ln_${l.id}" value="${esc(l.name)}" aria-label="Numele listei"></div>
+      <p class="hint">${new Date(l.at).toLocaleDateString('ro-RO', { day: 'numeric', month: 'long', year: 'numeric' })} · ${its.length + inList(l, cloud).length} videouri${l.vsl ? ' · Parte de VSL' : ''}</p>
+      ${lotTab === 'lucru' && !running ? `<label class="toggle">Parte de VSL <input type="checkbox" data-i="vsl_${l.id}" ${l.vsl ? 'checked' : ''}></label>
+      ${l.vsl ? '<p class="hint">Stilul E, cu subtitrări, fără titlu, îndemn sau bară. Ordinea de mai jos dă numărul părții; o schimbi cu ↑ ↓.</p>' : ''}` : ''}
+      <div class="list">${its.map(localRow).join('')}${vs.map(cloudRow).join('')}</div>
+      ${wait && !running ? `<button class="primary big" data-a="go" data-v="${l.id}">▶ Pornește lista (${wait})</button>` : ''}
+      ${wait && !running && !l.vsl ? `<button class="act big" data-a="direct" data-v="${l.id}">⬆ Sunt deja editate, urcă-le direct</button>` : ''}`;
+  };
+  const loose = cloud.filter(v => !lists.some(l => l.ids.includes(v.id)));
+  const groups = [[['aprobat', 'preluat', 'programat', 'eroare'], 'La agent'], [['publicat'], 'Publicate, urmează mutarea în Drive'], [['arhivat'], 'Arhiva din Drive'], [['respins'], 'Respinse']];
   openSheet('lot', '📦 Lot', `
-    <p class="hint">Alegi mai multe filmări, fiecare devine un video separat. Le montez și le randez pe rând; tu lași telefonul la încărcat, cu aplicația deschisă.</p>
-    <button class="primary big" data-a="add">＋ Alege filmările</button>
-    ${wait ? `<button class="primary big" data-a="go">▶ Pornește lotul (${wait})</button>` : ''}
-    ${wait && !running ? '<button class="act big" data-a="direct">⬆ Sunt deja editate, urcă-le direct</button>' : ''}
+    <p class="hint">Alegi mai multe filmări: ele formează o listă nouă, fiecare devine un video separat. Le montez și le randez pe rând; tu lași telefonul la încărcat, cu aplicația deschisă.</p>
+    <button class="primary big" data-a="add">＋ Alege filmările (listă nouă)</button>
+    <div class="row"><button class="chip${lotTab === 'lucru' ? ' on' : ''}" data-a="tab" data-v="lucru">În lucru (${open.length})</button><button class="chip${lotTab === 'gata' ? ' on' : ''}" data-a="tab" data-v="gata">Gata (${done.length})${toCheck.length ? ` · ${toCheck.length} de verificat` : ''}</button></div>
     ${cloudErr ? `<p class="hint">⚠️ ${esc(cloudErr)}</p>` : ''}
-    ${cloudRows(['de_verificat'], 'De verificat')}
-    ${local.length ? `<div class="lbl">Pe telefon (${local.length})</div><div class="list">${local.map(i => row(i, i.st, i.err || (i.st === 'urca' && i.prog ? Math.round(i.prog * 100) + '%' : ''), i.st === 'lucrez' || i.st === 'urca' ? '' : (i.st === 'randat' ? b('seeLocal', i.id, '▶ Vezi') : '') + (i.err ? b('retry', i.id, '↻') : '') + b('rm', i.id, '🗑'))).join('')}</div>` : ''}
-    ${cloudRows(['aprobat', 'preluat', 'programat', 'eroare'], 'La agent')}
-    ${cloudRows(['publicat'], 'Publicate, urmează mutarea în Drive')}
-    ${cloudRows(['arhivat'], 'Arhiva din Drive')}
-    ${cloudRows(['respins'], 'Respinse')}
+    ${lotTab === 'lucru'
+      ? open.map(block).join('') || '<p class="hint">Nu e nicio listă în lucru.</p>'
+      : cloudRows(toCheck.filter(v => !lists.some(l => l.ids.includes(v.id))), 'De verificat') + done.map(block).join('') + groups.map(([sts, title]) => cloudRows(loose.filter(v => sts.includes(v.stare)), title)).join('')}
     <div class="lbl">Cloudul Regizor</div>
     <input type="password" data-i="ckey" value="${esc(lot.cloudKey())}" placeholder="Cheia telefonului" autocomplete="off">
     <p class="hint">${has ? '✓ Legat: ce se randează urcă singur, iar ce aprobi ia agentul și programează.' : 'Fără cheie, videourile randate rămân pe telefon și le salvezi de aici.'}</p>
     ${has ? '<div class="row"><button class="act" data-a="sync">↻ Actualizează</button></div>' : ''}`);
   A.add = () => $('#fileLot').click();
-  A.go = () => startLot();
-  A.direct = () => lot.uploadDirect().catch(e => toast(e.message, 6000));
+  A.tab = v => { lotTab = v; openTool('lot', true); };
+  lists.forEach(l => {
+    A['in:ln_' + l.id] = v => lot.rename(l.id, v);
+    A['in:vsl_' + l.id] = v => { lot.setVsl(l.id, v); openTool('lot', true); };
+  });
+  A.up = id => lot.move(id, -1);
+  A.down = id => lot.move(id, 1);
+  A.go = id => startLot(id);
+  A.direct = id => lot.uploadDirect(id).catch(e => toast(e.message, 6000));
   A.sync = () => { lot.uploadAll(); lot.refresh(); };
   A.retry = id => lot.retry(id);
   A.rm = id => { if (confirm('Scot videoul din lot? Se șterge și din aplicație.')) lot.remove(id); };
@@ -1414,14 +1473,15 @@ function viewLot(v) {
     if (v.stare === 'de_verificat') lot.decide(v.id, 'respins').catch(() => {});
     resetProject();
     const [m] = await importFiles([new File([src], v.name, { type: src.type })]);
-    if (m) runAuto([m.id], { noExport: true });
+    const old = lot.state().items.find(i => i.id === v.id);
+    if (m) runAuto([m.id], { noExport: true, vsl: old && old.vsl ? old.part : 0, list: old && lot.listOf(old.id)?.id });
   };
 }
 
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v47';
+const VERSION_TAG = 'v48';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }
@@ -1544,8 +1604,8 @@ $('#fileLot').onchange = async e => {
   if (!fs.length) return;
   busy(`Pun ${fs.length} videouri în lot…`, null);
   try { await lot.addFiles(fs); } catch (err) { toast(err.message, 6000); }
-  unbusy(); openTool('lot', true);
-  toast('Apasă „Pornește lotul”');
+  lotTab = 'lucru'; unbusy(); openTool('lot', true);
+  toast('Apasă „Pornește lista”');
 };
 
 window.addEventListener('resize', () => { renderTimeline(); updateTimeUI(true); });
