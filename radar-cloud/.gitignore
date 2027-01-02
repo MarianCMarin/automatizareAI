@@ -1,0 +1,7 @@
+agent/date/
+agent/ProfilChrome/
+agent/rulari.log
+agent/.lock
+__pycache__/
+node_modules/
+.wrangler/
