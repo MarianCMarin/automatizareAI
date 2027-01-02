@@ -10,6 +10,9 @@ const CATS = {
   grupuri:  { nume: 'Grupuri',      expl: 'Grupuri în care se vorbește despre AI. Intri o dată, apoi verifici zilnic postările noi.' },
   autori:   { nume: 'Autori urmăriți', expl: 'Oamenii și paginile pe care le urmărește radarul. Comentezi primul la postările lor noi.' },
   hashtag:  { nume: 'Hashtaguri',   expl: 'Clipuri noi pe hashtaguri AI în română.' },
+  video:    { nume: 'Cer editare video', expl: 'Oameni care caută pe cineva să le monteze clipuri, reels sau TikTok-uri. Vor să plătească acum.' },
+  automat:  { nume: 'Cer automatizări AI', expl: 'Oameni care caută pe cineva pentru un chatbot, răspunsuri automate sau AI în firmă.' },
+  linkedin: { nume: 'Cereri pe LinkedIn', expl: 'Aceleași cereri, pe LinkedIn, din ultima săptămână.' },
 };
 
 const NETS = {
@@ -106,12 +109,38 @@ const NETS = {
     },
   },
 };
-const NET_ORDER = ['tiktok', 'linkedin', 'fbbiz', 'fbpers'];
+// Clienți: nu e încălzire, e vânătoare de cereri. Cineva întreabă „cine îmi poate face X?”
+// pentru exact ce vinzi tu (editare video, automatizări AI). Aici ai voie să te oferi, discret.
+NETS.clienti = {
+  nume: 'Clienți', scurt: 'Clienți', cont: 'Profilul personal (în grupuri) sau pagina „Marian dirijorai”',
+  tinta: [2, 5],
+  rezumat: 'Postări recente în care cineva cere o recomandare pentru editare video (reels, TikTok, montaj) sau pentru automatizări AI (chatbot, răspunsuri automate, AI în firmă). Omul are deja banii pregătiți și caută cui să-i dea.',
+  criterii: [
+    'Doar postări în care cineva CERE (nu cei care își oferă serviciile)',
+    'Din ultimele 7 zile; cele din ultimele 48 de ore au cea mai mare șansă',
+    'Răspunzi cu un sfat concret, apoi te oferi pe scurt: „dacă vrei, îți fac o probă”',
+    'Citește regulile grupului: unde reclama e interzisă, scrii doar sfatul și „îți scriu în privat dacă vrei”',
+    'Cel mult 5 pe zi și niciodată același text copiat',
+  ],
+  cauta: {
+    video: ['caut editor video', 'cine îmi face reels', 'editare video', 'montaj video', 'clipuri tiktok firmă', 'recomandați un videograf', 'editare clipuri'],
+    automat: ['chatbot firmă', 'răspunsuri automate', 'cine se pricepe la AI', 'automatizare firmă', 'recomandați automatizare', 'ChatGPT pentru afacere', 'asistent virtual'],
+    linkedin: ['caut editor video', 'recomandați automatizare', 'chatbot firmă', 'video editor freelance'],
+    grupuri: ['antreprenori România', 'creatori de conținut România', 'marketing online România', 'afaceri locale', 'freelanceri România'],
+  },
+  url: {
+    video: q => `https://www.facebook.com/search/posts?q=${enc(q)}&filters=${FB_RECENT}`,
+    automat: q => `https://www.facebook.com/search/posts?q=${enc(q)}&filters=${FB_RECENT}`,
+    linkedin: q => `https://www.linkedin.com/search/results/content/?keywords=${enc(q)}&sortBy=%22date_posted%22&datePosted=%22past-week%22`,
+    grupuri: q => `https://www.facebook.com/search/groups?q=${enc(q)}`,
+  },
+};
+const NET_ORDER = ['tiktok', 'linkedin', 'fbbiz', 'fbpers', 'clienti'];
 
 // Regulile comentariului. Radarul nu publică nimic singur: tu trimiți fiecare comentariu.
 const REGULI = [
   'Ajuți întâi: un sfat concret pe care omul îl poate folosi azi',
-  'Fără link, fără „scrie-mi în privat”, fără vânzare',
+  'Fără link, fără „scrie-mi în privat”, fără vânzare (excepție: fila Clienți, unde omul a cerut chiar o recomandare)',
   '2–4 fraze, pe limba postării, cu o întrebare la final dacă are sens',
   'Nu pui același text pe mai multe postări',
   'Comentezi doar ce ai citit cu adevărat; dacă nu ai ce adăuga, sari',
@@ -168,6 +197,26 @@ const TIPURI = {
     ],
     business: [
       'Felicitări pentru {subiect}! Proiecte ca acesta arată cât de mult contează pașii mici făcuți constant. Succes mai departe!',
+    ],
+  },
+  cere_video: {
+    nume: 'Cere editare video (client)',
+    personal: [
+      'Pentru {subiect}, sfatul meu: cere-i editorului ca primele 2 secunde să fie cea mai tare frază, fără intro, și subtitrări mari, pentru că majoritatea se uită fără sunet. Eu fac montaj de clipuri și reels din filmări brute. Dacă vrei, îți fac un clip de probă din materialul tău, ca să vezi stilul.',
+      'Te pot ajuta cu {subiect}. Lucrez cu filmări brute: tai pauzele, pun subtitrări și fac varianta verticală pentru TikTok și reels. Trimite-mi un clip și îți arăt cum ar ieși, fără obligații.',
+    ],
+    business: [
+      'Pentru {subiect} vă putem ajuta: montăm clipuri și reels din filmările voastre brute, cu subtitrări și tăieturi pe ritm. Dacă vreți, facem un clip de probă din materialul vostru, ca să vedeți stilul înainte să decideți.',
+    ],
+  },
+  cere_ai: {
+    nume: 'Cere automatizare AI (client)',
+    personal: [
+      'La {subiect}, primul pas e să notezi ce se repetă zilnic, de exemplu aceleași întrebări de la clienți sau aceleași mesaje. Exact acolo un asistent AI îți scoate cele mai multe ore. Eu construiesc astfel de automatizări. Dacă vrei, îți spun în 10 minute ce s-ar putea automatiza la tine.',
+      'Pentru {subiect} se poate face destul de simplu: un asistent care răspunde la întrebările repetitive și îți trimite ție doar ce contează. Am făcut asta pentru câteva afaceri. Dacă îmi spui ce primești cel mai des, îți zic cum ar arăta.',
+    ],
+    business: [
+      'Pentru {subiect} construim automatizări cu AI: răspunsuri la mesaje, programări, oferte. Recomandarea noastră e să începeți cu un singur proces repetitiv. Dacă vreți, facem o discuție scurtă și vă arătăm ce s-ar putea automatiza la voi.',
     ],
   },
 };
