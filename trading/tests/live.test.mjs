@@ -1,0 +1,42 @@
+// Teste pentru legătura cu Pionex: cloudul (cu Pionex simulat) și calculul din aplicație. Rulare: node trading/tests/live.test.mjs
+import { createRequire } from 'node:module';
+import { createHmac } from 'node:crypto';
+import worker from '../cloud/worker.js';
+const require = createRequire(import.meta.url), Live = require('../js/live.js'), Mine = require('../js/mine.js');
+let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); }, near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
+const env = { PIONEX_KEY: 'cheie-test', PIONEX_SECRET: 'secret-test', APP_CODE: 'cod-de-test-suficient-de-lung' };
+const short = { positionId: '7', symbol: 'ETH_USDT_PERP', netSize: '-0.03', avgPrice: '1498.49', markPrice: '1512.77', leverage: '5', liquidationPrice: '1788.95', createTime: 1, unrealizedPnL: '-0.4284', initialMargin: '9' };
+const trg = (triggerType, triggerPrice, o = {}) => ({ symbol: 'ETH_USDT_PERP', triggerType, triggerPrice, triggerPositionId: '7', state: 'SUBMITTED', side: 'BUY', ...o });
+let calls = [], answer = {};
+globalThis.fetch = async (url, o) => { calls.push({ url, o }); const k = Object.keys(answer).find(p => url.includes(p)), a = answer[k]; return a instanceof Response ? a : new Response(JSON.stringify(a || { result: false, code: 'X' })); };
+const get = (path, code = env.APP_CODE, o = {}, e = env) => worker.fetch(new Request('https://x.workers.dev' + path, { headers: code ? { authorization: 'Bearer ' + code } : {}, ...o }), e);
+const good = { positions: { result: true, data: { positions: [short] } }, allTriggers: { result: true, data: { triggers: [trg('GREATER_EQUAL', '1510'), trg('LESS_EQUAL', '1473'), trg('GREATER_EQUAL', '1505', { state: 'CANCELED' })] } } };
+answer = good;
+
+ok((await get('/stare', null)).status === 401 && (await get('/stare', 'gresit')).status === 401 && !calls.length, 'fără cod sau cu cod greșit: refuzat, fără apel la Pionex');
+ok((await get('/stare', undefined, { method: 'POST' })).status === 405 && (await get('/stare', undefined, { method: 'DELETE' })).status === 405 && !calls.length, 'doar citire: POST și DELETE refuzate');
+ok((await get('/stare', '', {}, { ...env, APP_CODE: '' })).status === 503 && !calls.length, 'fără cod setat în cloud: închis pentru toți');
+const r = await get('/stare'), text = await r.text(), data = JSON.parse(text);
+ok(r.status === 200 && data.positions.length === 1 && data.triggers.length === 2, 'poziția și ordinele TP/SL active');
+ok(!text.includes('cheie-test') && !text.includes('secret-test') && !text.includes(env.APP_CODE), 'răspunsul nu conține chei');
+ok(r.headers.get('access-control-allow-origin') === 'https://mariancmarin.github.io', 'doar pagina aplicației îl poate citi din browser');
+ok(calls.length === 2 && calls.every(({ url, o }) => { const q = url.replace('https://api.pionex.com', ''), ks = q.split('?')[1].split('&').map(x => x.split('=')[0]);
+  return o.method === 'GET' && o.headers['PIONEX-KEY'] === 'cheie-test' && o.headers['PIONEX-SIGNATURE'] === createHmac('sha256', 'secret-test').update('GET' + q).digest('hex') && ks.join() === [...ks].sort().join() && ks.includes('timestamp'); }), 'semnătura după documentația Pionex');
+
+const p = Live.positions(data)[0], c = Mine.calc(p, p.mark);
+ok(p.side === 'SHORT' && p.sym === 'ETH' && p.sl === 1510 && p.tp === 1473 && p.lev === 5, 'SHORT cu stop și țintă');
+ok(near(p.margin, 8.99, 0.005) && near(c.pnl, -0.4284, 1e-4) && near(c.qty, 0.03) && c.state === 'sl', 'marja și pierderea ca în Pionex');
+const l = Live.positions({ positions: [{ ...short, netSize: '0.03' }], triggers: [trg('LESS_EQUAL', '1480', { side: 'SELL' }), trg('LESS_EQUAL', '1470', { side: 'SELL' }), trg('GREATER_EQUAL', '1560', { triggerPositionId: undefined, side: 'SELL' }), trg('GREATER_EQUAL', '1530', { triggerPositionId: undefined, side: 'BUY' })] })[0];
+ok(l.side === 'LONG' && l.sl === 1480 && l.tp === 1560, 'LONG: stopul cel mai apropiat; ordinele care nu închid poziția sunt ignorate');
+ok(Live.positions({ positions: [{ ...short, netSize: '0' }], triggers: [] }).length === 0, 'mărime zero: nicio poziție');
+answer = { ...good, allTriggers: { result: false, code: 'PERMISSION' } };
+const nt = Live.positions(await (await get('/stare')).json())[0];
+ok(nt.noTriggers && nt.sl === null, 'fără acces la TP/SL: poziția apare, stopul e necunoscut');
+answer = { positions: { result: false, code: 'INVALID_APIKEY' }, allTriggers: good.allTriggers };
+const bad = await get('/stare'); ok(bad.status === 502 && (await bad.json()).error === 'INVALID_APIKEY', 'eroarea Pionex ajunge în aplicație, nu „zero poziții”');
+answer = { positions: new Response('', { status: 429 }), allTriggers: good.allTriggers }; ok((await get('/stare')).status === 429, 'limita Pionex e anunțată');
+answer = { historyPositions: { result: true, data: { positions: [{ positionId: '7', symbol: 'ETH_USDT_PERP', sizeLong: '0.03', sizeShort: '-0.03', amountShort: '44.9547', amountLong: '-45.3', amountSettled: '0', updateTime: 5 }] } } };
+const h = Live.closed((await (await get('/inchise')).json()).positions[0]); ok(near(h.pnl, -0.3453) && h.id === '7' && !h.liquidated, 'rezultatul poziției închise');
+ok(Live.gone([p], []).length === 1 && Live.gone([p], [p]).length === 0, 'poziția dispărută = închisă');
+ok(Live.address(' crypto-ai.cont.workers.dev/ ') === 'https://crypto-ai.cont.workers.dev' && !Live.address('http://a.workers.dev') && !Live.address('https://rau.com') && !Live.address('https://workers.dev.rau.com') && !Live.address(''), 'codul pleacă doar spre Cloudflare Workers');
+console.log(fails ? `${fails} FAIL` : 'ALL OK'); process.exitCode = fails ? 1 : 0;

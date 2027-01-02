@@ -1,0 +1,14 @@
+{
+  "name": "crypto-ai-pozitii",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4.0.0" },
+  "cloudflare": {
+    "bindings": {
+      "PIONEX_KEY": { "description": "API Key din Pionex, doar cu Enable reading" },
+      "PIONEX_SECRET": { "description": "API Secret din Pionex" },
+      "APP_CODE": { "description": "Codul copiat din aplicatia Crypto AI, Setari" }
+    }
+  }
+}

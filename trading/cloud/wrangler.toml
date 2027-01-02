@@ -1,0 +1,6 @@
+name = "crypto-ai-pozitii"
+main = "worker.js"
+compatibility_date = "2026-08-01"
+workers_dev = true
+
+# Secrete (nu se scriu aici): PIONEX_KEY, PIONEX_SECRET, APP_CODE. Se completează la instalare, în Cloudflare.

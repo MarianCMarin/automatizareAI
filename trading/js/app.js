@@ -1265,6 +1265,7 @@ async function mineBars(sym, iv, n) {
   } catch (e) { return klines(sym, iv, n); }
 }
 async function mineTick() {
+  if (link) return linkTick();
   if (mineBusy || !mine.length) return;
   mineBusy = true;
   const now = Date.now();
@@ -1305,8 +1306,9 @@ function mineCard(p) {
     ${acts}<small class="muted">${old ? '<b class="down">Preț vechi, reîncerc.</b> ' : ''}${esc(q.src)}, ${new Date(q.at).toLocaleTimeString('ro-RO')}. Fără comisioane; suma exactă e în Pionex.</small></div>`;
 }
 function renderMine() {
+  if (link) return renderLink();
   $('#mine').innerHTML = `<h3 style="margin-top:4px">Poziția mea din Pionex</h3>${mine.map(mineCard).join('')}
-    ${mineEdit ? '' : `<button class="btn ${mine.length ? 'ghost' : ''}" data-mine="add">+ Adaugă ${mine.length ? 'altă poziție' : 'poziția din Pionex'}</button>`}`;
+    ${mineEdit ? '' : `<button class="btn ${mine.length ? 'ghost' : ''}" data-mine="add">+ Adaugă ${mine.length ? 'altă poziție' : 'poziția din Pionex'}</button><button class="btn ghost" data-tab="profil">Leagă Pionex, să apară singură</button>`}`;
 }
 function mineFormShow(p) {
   mineEdit = p ? p.id : 'nou';
@@ -1344,6 +1346,97 @@ async function mineAct(cmd) {
   n.from = n.added = Math.ceil(Date.now() / 60000) * 60000; // atingerile se caută doar de acum înainte
   mine = was ? mine.map(x => x === was ? n : x) : mine.concat(n);
   saveMine(); mineFormHide(); mineTick();
+}
+
+// ---------- poziția citită automat din Pionex, prin cloudul privat (cloud/worker.js, live.js) ----------
+// Pe telefon stau doar adresa cloudului și codul aplicației. Cheia Pionex stă doar în Cloudflare.
+const LINK_KEY = 'crypto-ai-pionex', LINK_CODE = 'crypto-ai-pionex-cod';
+let link = (() => { try { const x = JSON.parse(localStorage.getItem(LINK_KEY)); if (x && x.url) return { auto: [], warned: {}, wait: [], ...x }; } catch (e) {} return null; })();
+let linkBusy = false, linkPause = 0;
+const saveLink = () => { try { link ? localStorage.setItem(LINK_KEY, JSON.stringify(link)) : localStorage.removeItem(LINK_KEY); } catch (e) {} };
+const myPos = () => link ? link.auto : mine; // pozițiile reale de arătat: automate sau trecute de mână
+function linkCode() {
+  let c = localStorage.getItem(LINK_CODE);
+  if (!c) { c = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem(LINK_CODE, c); }
+  return c;
+}
+const LINK_ERR = { COD_GRESIT: 'codul din Cloudflare (APP_CODE) nu e cel din aplicație', LIPSESC_SECRETE: 'în Cloudflare lipsește una dintre cele 3 valori', LIMITA: 'Pionex a cerut o pauză de un minut', INVALID_APIKEY: 'Pionex nu recunoaște cheia', APIKEY_LOST: 'Pionex nu recunoaște cheia', INVALID_SIGNATURE: 'PIONEX_SECRET nu se potrivește cu cheia', PERMISSION_DENIED: 'cheia nu are bifat Enable reading', RETEA: 'cloudul nu răspunde' };
+const linkErr = e => LINK_ERR[e] || `Pionex a răspuns: ${e}`;
+async function linkGet(url, path) {
+  let r, j;
+  try { r = await fetch(url + path, { cache: 'no-store', headers: { authorization: 'Bearer ' + linkCode() }, signal: AbortSignal.timeout(12000) }); j = await r.json(); } catch (e) { throw new Error('RETEA'); }
+  if (!r.ok || !Array.isArray(j.positions)) throw new Error(j.error || 'RETEA');
+  return j;
+}
+async function linkTick() {
+  if (linkBusy || Date.now() < linkPause) return;
+  linkBusy = true; const L = link;
+  try {
+    const now = Live.positions(await linkGet(L.url, '/stare'));
+    if (link !== L) return; // deconectat între timp
+    const first = !L.at;
+    for (const p of Live.gone(L.auto, now)) L.wait.push({ id: p.id, sym: p.sym, side: p.side, n: 0 });
+    if (!first) now.filter(p => !L.auto.some(q => q.id === p.id)).forEach(p => notify(`${p.side} ${p.sym} e în aplicație`, `Intrare ${fmt(p.entry)}, x${p.lev}.`));
+    L.auto = now; L.at = Date.now(); L.err = null;
+    const w = {};
+    for (const p of now) {
+      const st = Mine.calc(p, p.mark).state, was = L.warned[p.id], k = st === 'nosl' && (p.noTriggers || Date.now() - p.since < 120000) ? null : ['near', 'sl', 'nosl'].includes(st) ? st : null;
+      if (k && k !== was) notify(...(k === 'near' ? [`${p.sym}: aproape de stop`, `Preț ${fmt(p.mark)}, stop ${fmt(p.sl)}.`] : k === 'sl' ? [`${p.sym}: a trecut de stop`, 'Poziția e încă deschisă în Pionex. Verifică acum.'] : [`${p.side} ${p.sym} fără stop`, 'Nu văd niciun stop în Pionex. Pune unul acum.']));
+      if (k || st === 'plus') w[p.id] = k; else if (was) w[p.id] = was;
+    }
+    L.warned = w;
+    if (first || L.wait.length) {
+      await new Promise(f => setTimeout(f, 1200)); // Pionex acceptă puține cereri pe secundă
+      const H = (await linkGet(L.url, '/inchise')).positions.map(Live.closed);
+      if (link !== L) return;
+      if (first && H.length) L.last = H.sort((a, b) => b.at - a.at)[0];
+      L.wait = L.wait.filter(x => {
+        const h = H.find(y => y.id === x.id);
+        if (h) { L.last = { ...h, side: x.side }; notify(`${x.side} ${x.sym} s-a închis`, `Rezultat: ${usd2(h.pnl)}.`); return false; }
+        return ++x.n < 12;
+      });
+    }
+  } catch (e) {
+    if (link === L) { L.err = e.message; linkPause = Date.now() + (e.message === 'RETEA' ? 10000 : 60000); }
+  } finally { linkBusy = false; }
+  if (link === L) { saveLink(); if (tab === 'azi') renderMine(); }
+}
+const LINK_TXT = { ...MINE_TXT, nosl: 'Nu văd niciun stop în Pionex. Pune unul acum.', sl: 'Prețul a trecut de stop, dar poziția e încă deschisă în Pionex. Verifică acum.', tp: 'Prețul a ajuns la țintă, dar poziția e încă deschisă.' };
+function linkCard(p) {
+  const c = Mine.calc(p, p.mark), blind = p.noTriggers && c.state === 'nosl', warn = ['near', 'nosl', 'sl'].includes(c.state);
+  return `<div class="my ${c.pnl >= 0 ? 'plus' : 'minus'}"><div class="mh"><b>${p.side} ${esc(p.sym)}</b><span>x${p.lev} · ${p.margin.toFixed(2).replace('.', ',')} USDT puși</span></div>
+    <div class="big ${c.pnl >= 0 ? 'up' : 'down'}">${usd2(c.pnl)}</div>
+    <div class="say ${warn ? 'warn' : ''}">${blind ? 'Nu pot citi stopul acum. Verifică-l în Pionex.' : LINK_TXT[c.state]}</div>
+    ${c.pos != null ? `<div class="bar2"><i style="left:${(c.pos * 100).toFixed(1)}%"></i></div>` : ''}
+    <div class="ends"><span>Stop<b class="down">${p.sl ? fmt(p.sl) : blind ? '?' : 'lipsă'}</b>${p.sl ? `<small>${usd2(c.slPnl)}</small>` : ''}</span><span>Preț acum<b>${fmt(p.mark)}</b><small>intrare ${fmt(p.entry)}</small></span><span>Țintă<b class="up">${p.tp ? fmt(p.tp) : blind ? '?' : 'fără'}</b>${p.tp ? `<small>${usd2(c.tpPnl)}</small>` : ''}</span></div></div>`;
+}
+function renderLink() {
+  const L = link, z = L.last && Date.now() - L.last.at < 24 * HOUR ? L.last : null, old = !L.at || Date.now() - L.at > 90000;
+  $('#mine').innerHTML = `<h3 style="margin-top:4px">Poziția mea din Pionex</h3>
+    ${L.err ? `<p class="note"><b class="down">Nu pot citi Pionex:</b> ${esc(linkErr(L.err))}. Reîncerc singur.</p>` : ''}
+    ${L.auto.map(linkCard).join('') || (L.at ? '<div class="today"><div class="head">Nicio poziție deschisă</div><div class="date">Când deschizi una în Pionex, apare aici singură.</div></div>' : L.err ? '' : '<p class="muted">Citesc Pionex…</p>')}
+    ${z ? `<p class="note">Ultima închisă: <b>${z.side ? z.side + ' ' : ''}${esc(z.sym)}</b>, ${time(z.at)}, rezultat aproximativ <b class="${z.pnl >= 0 ? 'up' : 'down'}">${usd2(z.pnl)}</b>.</p>` : ''}
+    ${L.at ? `<small class="muted">${old ? '<b class="down">Date vechi.</b> ' : ''}Citit din Pionex la ${new Date(L.at).toLocaleTimeString('ro-RO')}.</small>` : ''}`;
+}
+const DEPLOY = 'https://deploy.workers.cloudflare.com/?url=https://github.com/MarianCMarin/automatizareAI/tree/main/trading/cloud';
+function renderLinkBox(msg) {
+  $('#linkBox').innerHTML = link ? `<div class="card"><b>Pionex e legat</b><p class="muted">Pozițiile apar singure în Acasă. Aplicația doar citește, nu poate pune ordine.</p><button class="btn ghost" data-link="off">Dezleagă</button></div>`
+    : more('leaga', 'Leagă Pionex, să apară poziția singură', `<div class="card">
+      <p><b>1. Cheia din Pionex.</b> În Pionex: profil → API → cheie nouă. Bifează <b>doar Enable reading</b>. Fără tranzacționare, fără transfer.</p>
+      <p><b>2. Codul aplicației.</b> Îl lipești în Cloudflare, la APP_CODE.</p><button class="btn ghost" data-link="copy">Copiază codul</button>
+      <p><b>3. Cloudul.</b> Completezi acolo PIONEX_KEY, PIONEX_SECRET și APP_CODE, apoi Deploy.</p><a class="btn ghost" href="${DEPLOY}" target="_blank" rel="noopener">Deschide Cloudflare</a>
+      <label class="f" for="linkUrl">4. Adresa primită (se termină în workers.dev)</label><input id="linkUrl" type="text" inputmode="url" autocomplete="off" placeholder="crypto-ai-pozitii.….workers.dev">
+      <p id="linkMsg" class="down" role="alert">${msg || ''}</p><button class="btn" data-link="on">Leagă</button>
+      <small class="muted">Nu scrie cheia Pionex aici și nu o trimite nimănui. Locul ei e doar în Cloudflare.</small></div>`);
+}
+async function linkAct(a, b) {
+  if (a === 'copy') { try { await navigator.clipboard.writeText(linkCode()); b.textContent = 'Copiat ✓'; } catch (e) { b.textContent = linkCode(); } return; }
+  if (a === 'off') { if (confirm('Dezleg aplicația de Pionex? Poziția ta din Pionex nu se schimbă.')) { link = null; saveLink(); renderLinkBox(); } return; }
+  const url = Live.address($('#linkUrl').value), say = t => { const m = $('#linkMsg'); if (m) m.textContent = t; };
+  if (!url) return say('Adresa trebuie să se termine în workers.dev.');
+  say('Verific…'); b.disabled = true;
+  try { await linkGet(url, '/stare'); link = { url, auto: [], warned: {}, wait: [] }; linkPause = 0; saveLink(); renderLinkBox(); setTimeout(mineTick, 1200); go('azi'); }
+  catch (e) { say(`Nu merge încă: ${linkErr(e.message)}.`); b.disabled = false; }
 }
 let mineAt = 0;
 setInterval(() => { if (document.hidden && Date.now() - mineAt < 55000) return; mineAt = Date.now(); mineTick(); }, 5000);
@@ -1445,9 +1538,10 @@ function renderAuto() {
 
 function renderProfil() {
   const s = S.settings;
-  $('#profil').innerHTML = `
+  if (!$('#linkBox').innerHTML) renderLinkBox();
+  $('#profilDyn').innerHTML = `
     <div class="card"><div class="switch"><span><b>Notificări</b><small>Poziția ta aproape de stop, la stop sau la țintă, și semnalele noi. Doar cât timp aplicația rulează.</small></span><input id="notif" type="checkbox" ${s.notify ? 'checked' : ''}></div></div>
-    <p class="note">Crypto AI v${APP_VERSION}. Aplicația nu vede contul tău și nu pune ordine: banii și ordinele stau în Pionex.</p>
+    <p class="note">Crypto AI v${APP_VERSION}. Aplicația nu pune ordine: banii și ordinele stau în Pionex.</p>
     ${more('tehnic', 'Pentru detalii: rezultate, teste și setări tehnice', `<button class="btn ghost" data-tab="rezultate">Rezultatele semnalelor pe hârtie</button><button class="btn ghost" data-tab="avansat">Semnale vechi și teste</button>
     <div class="card" style="margin-top:12px">
       <label class="f" style="margin-top:0">Marjă virtuală pe tranzacție (USDT)</label>
@@ -1593,9 +1687,9 @@ async function loadChart() {
   lw.hist.setData(macd.map((v, i) => v == null || sig[i] == null ? { time: T[i] } : { time: T[i], value: v - sig[i], color: v - sig[i] >= 0 ? '#26a69a' : '#ef5350' }));
   drawSR();
   lw.lines.forEach(l => lw.candle.removePriceLine(l)); lw.lines = [];
-  mine.filter(p => p.sym === sym).flatMap(p => [[p.entry, '#b2b5be', `${p.side} intrare`], [p.sl, '#ef5350', 'stop'], [p.tp, '#26a69a', 'țintă']]).forEach(([v, col, title]) => { if (v) lw.lines.push(lw.candle.createPriceLine({ price: v, color: col, lineStyle: LWC.LineStyle.Dashed, lineWidth: 2, axisLabelVisible: true, title })); });
+  myPos().filter(p => p.sym === sym).flatMap(p => [[p.entry, '#b2b5be', `${p.side} intrare`], [p.sl, '#ef5350', 'stop'], [p.tp, '#26a69a', 'țintă']]).forEach(([v, col, title]) => { if (v) lw.lines.push(lw.candle.createPriceLine({ price: v, color: col, lineStyle: LWC.LineStyle.Dashed, lineWidth: 2, axisLabelVisible: true, title })); });
   const idea = ideaNow(rows, iv);
-  if (idea && !mine.some(p => p.sym === sym)) [[idea.sl, '#ef5350', 'stop idee'], ...idea.tps.map((v, i) => [v, '#26a69a', `TP${i + 1}`])].forEach(([v, col, title]) => lw.lines.push(lw.candle.createPriceLine({ price: v, color: col, lineStyle: LWC.LineStyle.Dashed, lineWidth: 2, axisLabelVisible: true, title })));
+  if (idea && !myPos().some(p => p.sym === sym)) [[idea.sl, '#ef5350', 'stop idee'], ...idea.tps.map((v, i) => [v, '#26a69a', `TP${i + 1}`])].forEach(([v, col, title]) => lw.lines.push(lw.candle.createPriceLine({ price: v, color: col, lineStyle: LWC.LineStyle.Dashed, lineWidth: 2, axisLabelVisible: true, title })));
   renderIdea(rows, iv, idea);
   if (first) lw.chart.timeScale().setVisibleLogicalRange({ from: rows.length - 90, to: rows.length + 3 });
   legend();
@@ -1658,7 +1752,7 @@ function embed(sel, name, cfg) {
 }
 
 // ---------- evenimente ----------
-function go(t) { if (t === 'avansat') t = advTab; if (ADV.includes(t)) advTab = t; tab = t; render(); if (t === 'grafic') { if (!chartPicked && mine.length) chartSym = mine[0].sym; renderChart(); chartLoop(); } window.scrollTo(0, 0); }
+function go(t) { if (t === 'avansat') t = advTab; if (ADV.includes(t)) advTab = t; tab = t; render(); if (t === 'grafic') { const my = myPos().find(p => SYMBOLS.includes(p.sym)); if (!chartPicked && my) chartSym = my.sym; renderChart(); chartLoop(); } window.scrollTo(0, 0); }
 document.addEventListener('click', async e => {
   const pk = e.target.closest('[data-pick]');
   if (pk) { [sigTid, sigSym] = pk.dataset.pick.split(':'); render(); document.querySelector('#semnale .seg') && document.querySelector('#semnale .seg').scrollIntoView({ behavior: 'smooth' }); return; }
@@ -1667,6 +1761,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.mine) { mineAct(b.dataset.mine); return; }
+  if (b.dataset.link) { linkAct(b.dataset.link, b); return; }
   if (b.dataset.val) { b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); return; }
   if (b.dataset.tab) go(b.dataset.tab);
   if (b.dataset.sym) { sigSym = b.dataset.sym; render(); }
@@ -1715,7 +1810,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '28';
+var APP_VERSION = '29';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;
