@@ -1478,11 +1478,11 @@ function renderProfil() {
 // ---------- grafic live (desenat de aplicație, din aceleași prețuri ca semnalele) ----------
 // TradingView rămâne dedesubt, ca grafic avansat opțional.
 let chartSym = 'BTC', chartPicked = false, chartIv = '1h', chartErr = null, chartTimer = null;
-const TV_IV = { '15m': '15', '1h': '60', '4h': '240', '1d': 'D' };
+const TV_IV = { '5m': '5', '10m': '10', '15m': '15', '1h': '60', '4h': '240', '1d': 'D' };
 function renderChart() {
   $('#chartTabs').innerHTML = SYMBOLS.map(s => `<button data-chart="${s}" class="${s === chartSym ? 'on' : ''}">${s}</button>`).join('');
-  $('#chartIv').innerHTML = [['15m', '15m'], ['1h', '1h'], ['4h', '4h'], ['1d', '1 zi']].map(([v, l]) => `<button data-iv="${v}" class="${v === chartIv ? 'on' : ''}">${l}</button>`).join('');
-  if (lw && lw.key !== chartSym + chartIv) { lw.chart.remove(); lw = null; $('#liveChart').innerHTML = ''; } legend(); toolbar(); loadChart();
+  $('#chartIv').innerHTML = [['5m', '5m'], ['10m', '10m'], ['15m', '15m'], ['1h', '1h'], ['4h', '4h'], ['1d', '1 zi']].map(([v, l]) => `<button data-iv="${v}" class="${v === chartIv ? 'on' : ''}">${l}</button>`).join('');
+  if (lw && lw.key !== chartSym + chartIv) { $('#idea').innerHTML = ''; lw.chart.remove(); lw = null; $('#liveChart').innerHTML = ''; } legend(); toolbar(); loadChart();
   if ($('#tvChart').childElementCount) showTv();
 }
 // Graficul folosește TradingView Lightweight Charts (biblioteca open-source a TradingView,
@@ -1497,20 +1497,7 @@ let drawMode = false, autoSR = true;
 const LINES_KEY = 'crypto-ai-lines';
 function myLines() { try { return (JSON.parse(localStorage.getItem(LINES_KEY)) || {})[chartSym] || []; } catch (e) { return []; } }
 function saveLines(L) { let all = {}; try { all = JSON.parse(localStorage.getItem(LINES_KEY)) || {}; } catch (e) {} all[chartSym] = L; localStorage.setItem(LINES_KEY, JSON.stringify(all)); }
-function srLevels(rows) {
-  const w = 5, piv = [];
-  for (let i = w; i < rows.length - w; i++) {
-    const seg = rows.slice(i - w, i + w + 1);
-    if (rows[i].high === Math.max(...seg.map(k => k.high))) piv.push(rows[i].high);
-    if (rows[i].low === Math.min(...seg.map(k => k.low))) piv.push(rows[i].low);
-  }
-  piv.sort((a, b) => a - b);
-  const cl = [];
-  piv.forEach(v => { const c = cl[cl.length - 1]; if (c && v / c.avg - 1 < 0.006) { c.sum += v; c.n++; c.avg = c.sum / c.n; } else cl.push({ sum: v, n: 1, avg: v }); });
-  const price = rows[rows.length - 1].close;
-  const pick = arr => arr.filter(c => c.n >= 2).sort((a, b) => b.n - a.n).slice(0, 3);
-  return { res: pick(cl.filter(c => c.avg > price)), sup: pick(cl.filter(c => c.avg < price)) };
-}
+const srLevels = rows => SR.levels(rows);
 function drawSR() {
   if (!lw || !lw.data) return;
   (lw.sr || []).forEach(l => lw.candle.removePriceLine(l)); lw.sr = [];
@@ -1524,6 +1511,9 @@ function toolbar() {
     <button data-act="autosr" class="${autoSR ? 'on' : ''}">Suport/rezistență auto</button>
     <button data-act="clearlines">Șterge liniile mele</button>`;
 }
+// Testul ideii pe istoric (SIMULARE.md): câte cazuri și cât s-a pierdut în medie la 1 USDT riscat, după costuri.
+const SR_TEST = { '5m': ['18.222', '0,60', 'un an'], '10m': ['11.837', '0,50', 'un an'], '15m': ['9.133', '0,42', 'un an'], '1h': ['8.875', '0,24', 'aproape 3 ani'] };
+const IV_MS = { '5m': 300000, '10m': 600000, '15m': 900000, '1h': HOUR, '4h': 4 * HOUR, '1d': 24 * HOUR };
 const tzShift = t => Math.floor(t / 1000) - new Date(t).getTimezoneOffset() * 60;
 function rsiWilder(c, p = 14) {
   const out = new Array(c.length).fill(null); if (c.length <= p) return out;
@@ -1581,7 +1571,7 @@ function legend(t) {
 async function loadChart() {
   const sym = chartSym, iv = chartIv;
   let rows;
-  try { rows = await klines(sym, iv, 500); chartErr = null; }
+  try { rows = iv === '10m' ? SR.aggregate(await klines(sym, '5m', 1000), IV_MS['10m']) : await klines(sym, iv, 520); chartErr = null; }
   catch (e) { chartErr = 'Nu pot citi prețurile acum. Reîncerc în câteva secunde.'; if (!lw || !lw.data) legend(); return; }
   if (sym !== chartSym || iv !== chartIv || !LWC) return;
   if (!lw || lw.key !== sym + iv) buildChart();
@@ -1604,8 +1594,33 @@ async function loadChart() {
   drawSR();
   lw.lines.forEach(l => lw.candle.removePriceLine(l)); lw.lines = [];
   mine.filter(p => p.sym === sym).flatMap(p => [[p.entry, '#b2b5be', `${p.side} intrare`], [p.sl, '#ef5350', 'stop'], [p.tp, '#26a69a', 'țintă']]).forEach(([v, col, title]) => { if (v) lw.lines.push(lw.candle.createPriceLine({ price: v, color: col, lineStyle: LWC.LineStyle.Dashed, lineWidth: 2, axisLabelVisible: true, title })); });
+  const idea = ideaNow(rows, iv);
+  if (idea && !mine.some(p => p.sym === sym)) [[idea.sl, '#ef5350', 'stop idee'], ...idea.tps.map((v, i) => [v, '#26a69a', `TP${i + 1}`])].forEach(([v, col, title]) => lw.lines.push(lw.candle.createPriceLine({ price: v, color: col, lineStyle: LWC.LineStyle.Dashed, lineWidth: 2, axisLabelVisible: true, title })));
+  renderIdea(rows, iv, idea);
   if (first) lw.chart.timeScale().setVisibleLogicalRange({ from: rows.length - 90, to: rows.length + 3 });
   legend();
+}
+// ---------- ideea de pe grafic: străpungere și revenire la suport/rezistență (sr.js) ----------
+function ideaNow(rows, iv) {
+  const now = Date.now(), closed = rows.filter(k => k.time + IV_MS[iv] <= now), last = closed[closed.length - 1];
+  if (!SR_TEST[iv] || closed.length < 210 || now - last.time > 3 * IV_MS[iv]) return null; // date puține sau vechi: nicio idee
+  return SR.setup(closed, rows[rows.length - 1].close);
+}
+function renderIdea(rows, iv, x) {
+  const el = $('#idea'); if (!el) return;
+  if (!SR_TEST[iv]) { el.innerHTML = ''; return; } // 4h și 1 zi nu sunt testate
+  const price = rows[rows.length - 1].close, per = v => `${Math.round(v * 100)}%`;
+  if (!x) {
+    const L = SR.levels(rows), by = (a, b) => Math.abs(a.avg - price) - Math.abs(b.avg - price), s = L.sup.sort(by)[0], q = L.res.sort(by)[0];
+    el.innerHTML = `<div class="today"><div class="head">Aștept · ${chartSym} pe ${iv}</div><div class="date">${s ? `<b class="up">LONG</b> dacă prețul coboară puțin sub suportul <b>${fmt(s.avg)}</b> și revine peste el.<br>` : ''}${q ? `<b class="down">SHORT</b> dacă urcă puțin peste rezistența <b>${fmt(q.avg)}</b> și revine sub ea.` : ''}${!s && !q ? 'Nu văd un suport sau o rezistență clară aici.' : ''}</div></div>`;
+    return;
+  }
+  const long = x.d > 0, ago1 = x.age ? `acum ${x.age} ${x.age === 1 ? 'lumânare' : 'lumânări'}` : 'la ultima lumânare închisă';
+  el.innerHTML = `<div class="my ${long ? 'plus' : 'minus'}"><div class="mh"><b class="${long ? 'up' : 'down'}">${x.side} ${chartSym}</b><span>${iv} · de test</span></div>
+    <div class="say">Prețul a trecut ${long ? 'sub suportul' : 'peste rezistența'} ${fmt(x.level)} și a revenit, ${ago1}.</div>
+    <div class="ends"><span>Preț acum<b>${fmt(price)}</b></span><span>Stop<b class="down">${fmt(x.sl)}</b></span><span>Șansă la ${long ? 'rezistență' : 'suport'}<b>${per(x.p[2])}</b></span></div>
+    <table class="mini"><tr><th>Ținte</th><th>Preț</th><th>Șansă înainte de stop</th></tr>${x.tps.map((t, i) => `<tr><td>${i === 2 ? `TP3, cel mare` : `TP${i + 1}, o treime`}</td><td>${fmt(t)}</td><td>${x.p[i] == null ? 'depășit' : per(x.p[i])}</td></tr>`).join('')}</table>
+    <small class="muted">Șansa vine din distanța până la stop și țintă și s-a potrivit pe ${SR_TEST[iv][0]} de cazuri din ${SR_TEST[iv][2]}. <b>După comisioane, ideea a pierdut în medie ${SR_TEST[iv][1]} USDT la fiecare 1 USDT riscat</b>, deci e de test, nu recomandare de intrare.</small></div>`;
 }
 function chartLoop() {
   clearInterval(chartTimer);
@@ -1700,7 +1715,7 @@ function exportCsv() {
 }
 
 // Actualizare automată: când pe server apare o versiune nouă, pagina se reîncarcă singură.
-var APP_VERSION = '27';
+var APP_VERSION = '28';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   let reloaded = false;

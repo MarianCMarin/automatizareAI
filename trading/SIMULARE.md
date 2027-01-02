@@ -266,3 +266,20 @@ Codul e în `js/paper.js`. Startul e fix: 31.12.2026, 00:00 UTC. Regulile de mai
 - **„Promițător”** cere, toate deodată: minimum 90 de zile și 100 de tranzacții închise, medie pe plus, Monte Carlo 90% tot peste zero, pe plus cu slippage stresat și fără cele mai bune 2 tranzacții. La 180 de zile cu mai puțin de 100 de tranzacții, verdictul e „prea puține tranzacții”.
 - **Limite:** prețuri Binance spot, nu Pionex futures; un stop atins în timpul unei lumânări e socotit la prețul lui plus slippage dublu.
 - **Ecranul „Azi”** urmează contul D100, nu toate semnalele. INTRĂ LONG apare doar în lumânarea de 4h de după semnal; IEȘI rămâne afișat 24 de ore. Poziție = min(0,5% din sold / distanța de la prețul de acum la stop, soldul); marjă = poziție / levier. Avertizează când distanța până la stop trece de 80% din distanța aproximativă până la lichidare (1/levier).
+
+## Ideea de pe grafic: străpungere și revenire (v28, cerută de Marian pe 02.01.2027)
+
+**Regula** (`js/sr.js`): prețul coboară puțin sub un suport (peste 0,05%, cel mult 2×ATR14) și, în cel mult 6 lumânări, închide înapoi peste el → LONG. Stop la 0,1×ATR sub minimul străpungerii. Ținte la 1/3, 2/3 și tot drumul până la cea mai apropiată rezistență; câte o treime din poziție la fiecare. În oglindă la rezistență → SHORT. Se iau doar cazurile în care ținta e cel puțin cât riscul. Nivelurile sunt cele din grafic și folosesc doar lumânări dinainte de străpungere.
+
+**Test:** 9 monede, prețuri Binance spot, intrare la deschiderea lumânării următoare, comision 0,05% / 0,02%, slippage 0,03% (0,06% la stop), funding presupus. „La noroc” = risc / (risc + distanța până la țintă).
+
+| Interval | Perioadă | Cazuri | TP1 (la noroc) | TP2 (la noroc) | Ținta mare (la noroc) | Brut | Net | Interval 90% |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 5m | 1 an | 18.222 | 45% (44) | 30% (29) | 23% (22) | +0,05 R | −0,60 R | −0,64 … −0,56 |
+| 10m | 1 an | 11.837 | 46% (46) | 31% (31) | 24% (24) | +0,01 R | −0,50 R | −0,54 … −0,46 |
+| 15m | 1 an | 9.133 | 48% (47) | 32% (32) | 25% (25) | +0,01 R | −0,42 R | −0,46 … −0,38 |
+| 1h | ~3 ani | 8.875 | 47% (48) | 32% (33) | 25% (25) | −0,03 R | −0,24 R | −0,27 … −0,20 |
+
+Mutarea stopului la intrare după TP1 nu ajută. Nici în jumătăți de perioadă, nici separat pe ETH, niciun interval nu iese pe plus. Avantajul brut pe SHORT (cel mult +0,11 R) e mult sub costuri, care pe 5m sunt ~0,65 R, fiindcă stopul e de doar ~0,36% din preț.
+
+**În aplicație** apare în Grafic ca idee de test, cu șansa până la fiecare țintă. Nu trimite notificări și nu intră în pista pe hârtie. 4h și 1 zi nu au fost testate, deci acolo nu apare.
