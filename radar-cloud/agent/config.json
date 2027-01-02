@@ -1,0 +1,23 @@
+{
+  "cloud": "https://radar.dirijorai.com",
+  "max_pagini_pe_rulare": 24,
+  "pauza_secunde": 8,
+  "derulari": 4,
+  "zile_maxim": 7,
+  "grupuri_citite_pe_rulare": 8,
+  "model": "sonnet",
+  "cauta_grupuri": [
+    "inteligență artificială România", "AI România", "ChatGPT România", "automatizări AI", "antreprenori România",
+    "antreprenori români", "afaceri online România", "afaceri mici România", "marketing online România", "social media România",
+    "creatori de conținut România", "editare video România", "freelanceri România", "magazine online România", "ecommerce România",
+    "servicii online România", "web design România", "agenți imobiliari România", "saloane de înfrumusețare România", "HoReCa România",
+    "antreprenori București", "antreprenori Cluj", "antreprenori Timișoara", "antreprenori Iași", "antreprenori Brașov", "antreprenori Constanța",
+    "femei antreprenor România", "contabili România", "cabinete și clinici România", "start-up România"
+  ],
+  "cauta_cereri": [
+    "caut editor video", "cine face montaj video", "cine îmi poate edita clipuri", "caut pe cineva pentru reels", "recomandați editor video",
+    "caut pe cineva care face chatbot", "cine face automatizări", "recomandați pe cineva AI", "vreau să automatizez", "răspuns automat la mesaje clienți",
+    "caut specialist AI", "cine mă ajută cu ChatGPT", "program pentru programări clienți recomandați", "caut pe cineva pentru social media", "cine face site cu AI"
+  ],
+  "cauta_in_grup": ["recomandați", "caut pe cineva", "AI"]
+}

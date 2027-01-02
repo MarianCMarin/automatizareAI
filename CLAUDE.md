@@ -9,7 +9,8 @@ Citește asta la începutul fiecărei sesiuni. Detaliile fiecărui proiect stau 
 | `editor/` | Regizor: aplicația de telefon pentru montaj video Dirijor | codul din `editor/js/` (auto.js, dirijor.js, styles.js) |
 | `regizor-cloud/` | cloudul pentru videourile din Regizor (cloud.dirijorai.com) și agentul de pe laptop | `regizor-cloud/README.md` |
 | `trading/` | Crypto AI: semnale pe futures, doar pe hârtie | `trading/PREDARE.md` |
-| `radar/` | Radar: aplicație de telefon pentru încălzirea conturilor | `radar/PREDARE.md` |
+| `radar/` | Radar: aplicația de telefon cu cereri și discuții de pe Facebook | `radar/PREDARE.md` |
+| `radar-cloud/` | cloudul Radar (radar.dirijorai.com) și agentul de pe laptop care caută pe Facebook | `radar-cloud/README.md` |
 | pagini `.html` din rădăcină, `harta/` | redirecționări vechi spre site-ul Dirijor | nimic de lucrat |
 
 Aplicațiile se servesc prin GitHub Pages la `mariancmarin.github.io/automatizareAI/<folder>/`.
