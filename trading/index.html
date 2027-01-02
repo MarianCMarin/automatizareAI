@@ -11,15 +11,15 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 <header id="top">
-  <div class="brand"><img src="icon.svg" alt=""><div><b>Crypto AI</b><small>futures · pe hârtie</small></div></div>
+  <div class="brand"><img src="icon.svg" alt=""><div><b>Crypto AI</b><small>poziția ta și semnalele</small></div></div>
   <div id="status">Se încarcă…</div>
 </header>
 <main>
-  <section id="azi"></section>
+  <section id="azi"><div id="mine"></div><div id="mineForm" hidden></div><div id="aziDyn"></div></section>
   <section id="rezultate" hidden></section>
   <div id="advSeg" class="seg" hidden><button data-tab="semnale">Semnale v5</button><button data-tab="piata">Piață și Rapid</button><button data-tab="auto">Auto și teste</button></div>
   <section id="piata" hidden>
@@ -36,29 +36,30 @@
     <div id="chartTools" class="chips tools"></div>
     <div id="liveChart"></div>
     <div id="chartInfo" class="chartinfo"></div>
-    <p class="note">Grafic TradingView Lightweight Charts, live la 5 s, cu aceleași prețuri ca semnalele: EMA 20/50/100/200, volum, RSI 14 și MACD (12, 26, 9), ca pe TradingView. Liniile pline: roșu = rezistență, verde = suport (calculate din vârfurile și minimele anterioare; ×N = de câte ori a atins prețul nivelul), galben = liniile tale. Liniile punctate: intrarea, stopul și parțialul poziției deschise pe 1h. Trage ca să derulezi, ciupește ca să mărești, atinge o lumânare ca să vezi valorile.</p>
+    <details class="more"><summary>Ajutor și TradingView</summary>
+    <p class="note">Grafic TradingView Lightweight Charts, live la 5 s, cu aceleași prețuri ca semnalele: EMA 20/50/100/200, volum, RSI 14 și MACD (12, 26, 9), ca pe TradingView. Liniile pline: roșu = rezistență, verde = suport (calculate din vârfurile și minimele anterioare; ×N = de câte ori a atins prețul nivelul), galben = liniile tale. Liniile punctate: intrarea, stopul și ținta poziției tale. Trage ca să derulezi, ciupește ca să mărești, atinge o lumânare ca să vezi valorile.</p>
     <button class="btn ghost" data-act="tv">Grafic avansat TradingView</button>
     <div id="tvChart" class="tv" hidden></div>
     <h3>Părerea TradingView</h3>
     <p class="note">Rezumatul indicatorilor TradingView. Informativ: nu e testat în proiectul tău și nu deschide poziții.</p>
     <div id="tvTech"></div>
+    </details>
   </section>
   <section id="auto" hidden></section>
   <section id="profil" hidden></section>
 </main>
 <nav>
-  <button data-tab="azi" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Azi</button>
-  <button data-tab="rezultate"><svg viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20V4"/></svg>Rezultate</button>
+  <button data-tab="azi" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Acasă</button>
   <button data-tab="grafic"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 8-9"/><path d="M15 6h5v5"/></svg>Grafic</button>
-  <button data-tab="avansat"><svg viewBox="0 0 24 24"><path d="M4 15l4-4 4 3 7-7"/><circle cx="19" cy="7" r="2"/><path d="M4 20h16"/></svg>Avansat</button>
-  <button data-tab="profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profil</button>
+  <button data-tab="profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Setări</button>
 </nav>
 <script src="js/vendor/lightweight-charts.standalone.production.js"></script>
-<script src="js/pilot.js?v=26"></script>
-<script src="js/stats.js?v=26"></script>
-<script src="js/walkforward.js?v=26"></script>
-<script src="js/strategies.js?v=26"></script>
-<script src="js/paper.js?v=26"></script>
-<script src="js/app.js?v=26"></script>
+<script src="js/pilot.js?v=27"></script>
+<script src="js/stats.js?v=27"></script>
+<script src="js/walkforward.js?v=27"></script>
+<script src="js/strategies.js?v=27"></script>
+<script src="js/paper.js?v=27"></script>
+<script src="js/mine.js?v=27"></script>
+<script src="js/app.js?v=27"></script>
 </body>
 </html>
