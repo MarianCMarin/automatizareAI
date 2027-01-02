@@ -307,11 +307,11 @@ function draw(t) {
   // stilurile A-E și „Parte de VSL”: cadrele se calculează din ce se spune, la fel la previzualizare și la export
   if (project.format === 'stiluri' && project.stil) {
     const st = drawStil(ctx, W, H, t, { stil: project.stil, words: project.words || [], sentences: project.sentences || [], T: totalDur(), draw: () => drawMain(null) });
-    if (!project.stil.vsl) drawSmallScenes(ctx, W, H, t, project.styleId, (project.scenes || []).filter(s => s.type === 'progress'), totalDur(), null);
+    
     if (fx.white) fill('source-over', '#ffffff', fx.white);
     textBoxes = [];
     for (const tx of project.texts) {
-      if (t < tx.start || t >= tx.end || tx.style === 'title' || (tx.style === 'caption' && st.nocap)) continue;
+      if (t < tx.start || t >= tx.end || tx.style === 'title') continue;
       drawText(tx, t, tx.style === 'caption' ? st.capY : null, false);
     }
     if (fx.black) fill('source-over', '#000000', fx.black);
@@ -395,6 +395,8 @@ function roundRect(x, y, w, h, r) {
 
 function drawText(tx, t, yOverride = null, onLight = false) {
   let PS = tx.style === 'caption' && project.styleId && PRESETS[project.styleId] ? PRESETS[project.styleId].caption : null;
+  const plansa = PS && project.format === 'stiluri';
+  if (plansa) PS = { ...PS, kinetic: false };
   if (PS && onLight) { const C = PRESETS[project.styleId].colors; PS = { ...PS, color: C.text, spoken: C.strong, light: true }; }
   const p = t - tx.start, dur = tx.end - tx.start;
   const unit = Math.min(W, H * 0.5625);
@@ -427,7 +429,7 @@ function drawText(tx, t, yOverride = null, onLight = false) {
     ctx.fill();
   }
   const hi = tx.style === 'caption' ? Math.min(words.length - 1, Math.floor(p / dur * words.length)) : -1;
-  const kw = PS ? keywordIndex(words) : -1;
+  const kw = PS && !plansa ? keywordIndex(words) : -1;
   let wi = 0;
   lines.forEach((line, li) => {
     const lwid = line.reduce((a, x) => a + x.ww, 0) + space * (line.length - 1);
@@ -1481,7 +1483,7 @@ function viewLot(v) {
 // cuvintele mele vizuale: cuvântul rostit → ce imagine caut (învățate din panoul Scenele)
 // spune cum a ascultat: cuvânt cu cuvânt (taie și bâlbele din mijlocul frazei) sau doar frază cu frază
 let asrErr = '', lastRun = null;
-const VERSION_TAG = 'v48';
+const VERSION_TAG = 'v49';
 function heard() {
   const tr = Object.values(project.analysis || {}).flatMap(a => (a && a.transcript) || []);
   if (asrErr) { const m = asrErr; asrErr = ''; return '. ATENȚIE: n-am putut asculta vocea, deci nu am tăiat greșelile și nu am pus subtitrări. Motiv: ' + m; }
