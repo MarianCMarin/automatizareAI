@@ -1,9 +1,9 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v28**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v29**.
 
 ## Ce face aplicația
-- **Acasă:** sus, poziția reală a lui Marian din Pionex, trecută de mână (`js/mine.js`); sub ea, semnalul aplicației (INTRĂ LONG, ȚINE, IEȘI sau AȘTEAPTĂ) pentru 9 monede, după regula Donchian 100 pe 4h, doar LONG, pe hârtie.
+- **Acasă:** sus, poziția reală a lui Marian din Pionex, citită automat dacă e legat cloudul (`js/live.js`), altfel trecută de mână (`js/mine.js`); sub ea, semnalul aplicației (INTRĂ LONG, ȚINE, IEȘI sau AȘTEAPTĂ) pentru 9 monede, după regula Donchian 100 pe 4h, doar LONG, pe hârtie.
 - **Grafic:** cu intrarea, stopul și ținta poziției reale.
 - **Setări:** notificările. Rezultatele pe hârtie, semnalele vechi v5, Rapid și testele sunt sub „Pentru detalii”.
 - **Regulile vechi (pilot v5), doar în Avansat:**
@@ -132,6 +132,13 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
 
    **v28 (cererea lui Marian, 02.01.2027):** graficul are 5m și 10m (10m se face din 5m). Sub butoane apare ideea lui: prețul trece puțin sub suport și revine → LONG până la rezistență, cu 3 ținte (în oglindă, SHORT), cu șansa la fiecare țintă (`js/sr.js`). El vrea probabilități, nu certitudini. Testul: șansele ies ca la noroc, iar după costuri pierde pe toate intervalele (tabelul e în SIMULARE.md). Rămâne idee de test, fără notificări.
 
+   **v29 (cererea lui Marian, 02.01.2027: tranzacția din Pionex să apară singură):**
+   - `cloud/worker.js` citește pozițiile, ordinele TP/SL active și pozițiile închise; aplicația îl întreabă la 5 secunde. Cloudul acceptă doar GET și nu are cod care pune ordine;
+   - cheia Pionex are **doar Enable reading** și stă numai ca secret în Cloudflare (`PIONEX_KEY`, `PIONEX_SECRET`). `APP_CODE` e generat pe telefon și se copiază tot acolo. Niciuna nu trece prin chat sau repo;
+   - instalarea e în aplicație: Setări → „Leagă Pionex”, cu buton Deploy to Cloudflare. Nu pornește nimic pe laptop;
+   - butonul Deploy face o copie a codului în contul lui: o schimbare în `cloud/` de aici nu ajunge singură la el. De aceea cloudul dă câmpuri brute, iar calculul e în `js/live.js`;
+   - **neverificat pe contul real:** numele exacte ale erorilor Pionex, dacă TP/SL puse din aplicația Pionex apar la `allTriggers` și dacă rezultatul poziției închise include comisioanele. Se verifică la prima legare.
+
    **Primele semnale reale** (31.12.2026, captura lui Marian, v24): BTC și ETH intrate, BNB fără loc în cont. Procentele de pe ecran se verifică. Toate trei au atins stopul în lumânarea 16:00–20:00 UTC din aceeași zi (circa −1,05 R fiecare); contul pe hârtie: 30 → 29,69 USDT.
 
    **Verificare pe date reale** (02.01.2027, lumânări Binance): aplicația rulată în browser și un calcul independent dau aceleași intrări, ieșiri, praguri și rezultate la toate cele 9 monede. Funding-ul a fost cel presupus, fiindcă `fapi.binance.com` refuză mediul cloud.
@@ -154,10 +161,12 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
   - `js/strategies.js`: strategiile noi testate (Donchian, squeeze, funding extrem);
   - `js/paper.js`: pista pe hârtie Donchian 4h;
   - `js/sr.js`: suport, rezistență și ideea de pe grafic;
+  - `cloud/`: cloudul privat (Cloudflare Worker) care citește pozițiile din Pionex;
+  - `js/live.js`: poziția citită automat;
   - `js/mine.js`: poziția reală trecută de mână;
   - `js/app.js`: interfața;
   - `SIMULARE.md`: formulele.
-- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js`, `node trading/tests/walkforward.test.js`, `node trading/tests/strategies.test.js`, `node trading/tests/paper.test.js`, `node trading/tests/mine.test.js` și `node trading/tests/sr.test.js`.
+- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js`, `node trading/tests/walkforward.test.js`, `node trading/tests/strategies.test.js`, `node trading/tests/paper.test.js`, `node trading/tests/mine.test.js`, `node trading/tests/sr.test.js` și `node trading/tests/live.test.mjs`.
 - **Versiune nouă:** se schimbă numărul în patru locuri:
   - `version.txt`;
   - `?v=N` în `index.html`;
