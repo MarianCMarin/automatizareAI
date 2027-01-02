@@ -1,6 +1,6 @@
 # Crypto AI: unde am rămas (predare pentru un chat nou)
 
-Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v27**.
+Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telefon). Codul e în `trading/` și e versiunea **v28**.
 
 ## Ce face aplicația
 - **Acasă:** sus, poziția reală a lui Marian din Pionex, trecută de mână (`js/mine.js`); sub ea, semnalul aplicației (INTRĂ LONG, ȚINE, IEȘI sau AȘTEAPTĂ) pentru 9 monede, după regula Donchian 100 pe 4h, doar LONG, pe hârtie.
@@ -130,6 +130,8 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
    - fără cheie API: aplicația nu vede contul și nu știe singură când s-a închis poziția. Când prețul atinge SL sau TP, spune să verifice în Pionex;
    - Pionex nu permite citirea prețurilor din browser (fără CORS), deci prețul vine de la Binance Futures, cu rezervă Binance spot.
 
+   **v28 (cererea lui Marian, 02.01.2027):** graficul are 5m și 10m (10m se face din 5m). Sub butoane apare ideea lui: prețul trece puțin sub suport și revine → LONG până la rezistență, cu 3 ținte (în oglindă, SHORT), cu șansa la fiecare țintă (`js/sr.js`). El vrea probabilități, nu certitudini. Testul: șansele ies ca la noroc, iar după costuri pierde pe toate intervalele (tabelul e în SIMULARE.md). Rămâne idee de test, fără notificări.
+
    **Primele semnale reale** (31.12.2026, captura lui Marian, v24): BTC și ETH intrate, BNB fără loc în cont. Procentele de pe ecran se verifică. Toate trei au atins stopul în lumânarea 16:00–20:00 UTC din aceeași zi (circa −1,05 R fiecare); contul pe hârtie: 30 → 29,69 USDT.
 
    **Verificare pe date reale** (02.01.2027, lumânări Binance): aplicația rulată în browser și un calcul independent dau aceleași intrări, ieșiri, praguri și rezultate la toate cele 9 monede. Funding-ul a fost cel presupus, fiindcă `fapi.binance.com` refuză mediul cloud.
@@ -151,10 +153,11 @@ Aplicația: https://mariancmarin.github.io/automatizareAI/trading/ (PWA pe telef
   - `js/walkforward.js`: testul walk-forward;
   - `js/strategies.js`: strategiile noi testate (Donchian, squeeze, funding extrem);
   - `js/paper.js`: pista pe hârtie Donchian 4h;
+  - `js/sr.js`: suport, rezistență și ideea de pe grafic;
   - `js/mine.js`: poziția reală trecută de mână;
   - `js/app.js`: interfața;
   - `SIMULARE.md`: formulele.
-- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js`, `node trading/tests/walkforward.test.js`, `node trading/tests/strategies.test.js`, `node trading/tests/paper.test.js` și `node trading/tests/mine.test.js`.
+- **Teste:** `node trading/tests/execution.test.js`, `node trading/tests/stats.test.js`, `node trading/tests/walkforward.test.js`, `node trading/tests/strategies.test.js`, `node trading/tests/paper.test.js`, `node trading/tests/mine.test.js` și `node trading/tests/sr.test.js`.
 - **Versiune nouă:** se schimbă numărul în patru locuri:
   - `version.txt`;
   - `?v=N` în `index.html`;
